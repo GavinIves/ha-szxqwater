@@ -1,7 +1,8 @@
 """Share one daily request cycle across all households on an account."""
 
 import logging
-from typing import Any
+from datetime import timedelta
+from math import ceil
 
 from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
@@ -11,12 +12,13 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import InvalidAuth, NoHousehold, RateLimited, WaterClient, WaterError
 from .const import DOMAIN, UPDATE_INTERVAL
+from .parse import timestamp
+from .polling import HouseholdData, PollWindow
 from .statistics import async_import_bills
 
 _LOGGER = logging.getLogger(__name__)
 
 type WaterConfigEntry = ConfigEntry[WaterCoordinator]
-type HouseholdData = dict[str, dict[str, Any]]
 
 
 class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
@@ -36,20 +38,46 @@ class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
         )
         self.client = client
         self._entry_data = entry.data
+        self._window = PollWindow(hass, entry.entry_id)
 
     async def _async_update_data(self) -> HouseholdData:
-        """Ask the user for a new code only when a session is rejected."""
+        """Share a persistent budget between setup, timers and manual refreshes."""
+        async with self._window.lock:
+            try:
+                delay, cached = await self._window.async_begin(
+                    self._entry_data.get("session_started")
+                )
+                # HA reschedules after a refresh, including when it used the cache.
+                self.update_interval = timedelta(seconds=ceil(delay))
+                if cached is not None:
+                    started = timestamp(self._entry_data.get("session_started"))
+                    for row in cached.values():
+                        if row.get("session_started") != started:
+                            row.update(session_started=started, session_age_hours=None)
+                    return cached
+                return await self._async_query()
+            except InvalidAuth:
+                raise ConfigEntryAuthFailed(
+                    translation_domain=DOMAIN, translation_key="invalid_auth"
+                ) from None
+
+    async def _async_query(self) -> HouseholdData:
+        """Perform one reserved query and cache only a complete result."""
         try:
             snapshot = await self.client.async_fetch()
+            await self._window.async_finish(snapshot=snapshot)
             await async_import_bills(self.hass, snapshot)
             return snapshot
         except InvalidAuth:
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN, translation_key="invalid_auth"
-            ) from None
+            await self._window.async_finish(
+                reauth=self.client.session_data.get("session_started")
+            )
+            raise
         except NoHousehold:
             raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="no_household"
+                translation_domain=DOMAIN,
+                translation_key="no_household",
+                retry_after=UPDATE_INTERVAL.total_seconds(),
             ) from None
         except RateLimited:
             raise UpdateFailed(
@@ -59,7 +87,9 @@ class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
             ) from None
         except (WaterError, ClientError, TimeoutError):
             raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="update_failed"
+                translation_domain=DOMAIN,
+                translation_key="update_failed",
+                retry_after=UPDATE_INTERVAL.total_seconds(),
             ) from None
         finally:
             # Login may succeed before a later request fails or gets rate-limited.

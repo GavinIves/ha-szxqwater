@@ -75,6 +75,12 @@
     "update_failed": {
       "message": "暂时无法从网上营业厅获取水费账单。"
     },
+    "poll_pending": {
+      "message": "本轮未取得完整账单。已记录查询时间，满 24 小时后自动重试。"
+    },
+    "poll_storage": {
+      "message": "无法确认本地查询时间已保存，已暂停账单请求。请检查存储空间和权限。"
+    },
     "rate_limited": {
       "message": "营业厅提示查询过于频繁，请等待一天后再查询。"
     }

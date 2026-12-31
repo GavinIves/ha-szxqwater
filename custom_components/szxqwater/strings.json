@@ -75,6 +75,12 @@
     "update_failed": {
       "message": "Unable to retrieve water bills from the portal."
     },
+    "poll_pending": {
+      "message": "The last bill query did not finish successfully. The next attempt is scheduled 24 hours after that query began."
+    },
+    "poll_storage": {
+      "message": "The local query deadline could not be verified. Bill queries are paused. Check storage space and permissions."
+    },
     "rate_limited": {
       "message": "The portal has limited queries. Wait one day before trying again."
     }

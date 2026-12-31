@@ -8,6 +8,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import VALIDATION_TTL, WaterClient, valid_phone, valid_token
 from .const import DOMAIN
 from .coordinator import WaterConfigEntry, WaterCoordinator
+from .polling import PollWindow
 
 PLATFORMS = (Platform.SENSOR,)
 
@@ -54,3 +55,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> boo
 async def async_unload_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> bool:
     """Unload sensors and detach their coordinator listeners."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> None:
+    """Forget the local polling budget and bill snapshot on explicit removal."""
+    await PollWindow(hass, entry.entry_id).async_remove()

@@ -1,6 +1,6 @@
 """Offline smoke test with Home Assistant Core 2026.12.2.
 
-Run python tests/smoke.py with Core installed. The temporary HA instance
+Run python -X utf8 tests/smoke.py with Core installed. The temporary HA instance
 uses synthetic households and denies network lookups.
 """
 
@@ -10,7 +10,7 @@ import asyncio
 import shutil
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -104,7 +104,35 @@ def prepare(directory: str) -> None:
     assert all((dst / n).is_file() for n in ["manifest.json", "api.py", "sensor.py"])
 
 
-async def run(hass: HomeAssistant, restart: int) -> None:
+def check_cached_household(hass, entry, amount):
+    """Check the coordinator's deserialized values and HA's published states."""
+    values = entry.runtime_data.data["house_1"]
+    expected = household("0001")
+    assert isinstance(values["last_update"], datetime)
+    assert isinstance(values["bill_date"], date)
+    for key in ("last_update", "bill_date", "bills"):
+        assert values[key] == expected[key], (key, values[key])
+    assert values["session_started"] == datetime.fromisoformat(
+        entry.data["session_started"]
+    )
+    assert values["session_age_hours"] is None
+    assert values["bill_amount"] == amount
+    ids = {
+        item.unique_id: item.entity_id
+        for item in er.async_entries_for_config_entry(
+            er.async_get(hass), entry.entry_id
+        )
+    }
+    assert (
+        hass.states.get(ids["house_1_last_update"]).state == SESSION["session_started"]
+    )
+    assert hass.states.get(ids["house_1_bill_date"]).state == "2026-12-15"
+    assert float(hass.states.get(ids["house_1_bill_amount"]).state) == amount
+    history = hass.states.get(ids["house_1_bill_period"]).attributes["bills"]
+    assert history == expected["bills"]
+
+
+async def run(hass: HomeAssistant, restart: int, timestamp: float) -> float:
     """Load the actual integration, registries, forms and sensor platform."""
     loader.async_setup(hass)
     hass.config.skip_pip = True
@@ -161,6 +189,9 @@ async def run(hass: HomeAssistant, restart: int) -> None:
         ) as fallback,
         patch.object(WaterClient, "_request", side_effect=portal) as request,
         patch("custom_components.szxqwater.api.datetime") as clock,
+        patch(
+            "custom_components.szxqwater.polling.time", return_value=timestamp
+        ) as now,
         patch.object(WaterClient, "async_fetch", new_callable=AsyncMock) as fetch,
     ):
         clock.now.return_value = datetime.fromisoformat(SESSION["session_started"])
@@ -179,8 +210,8 @@ async def run(hass: HomeAssistant, restart: int) -> None:
             return await ce.flow.async_configure(form["flow_id"], data)
 
         if restart:
-            await check_restart(hass, send, login, fetch, finish, restart)
-            return
+            await check_restart(hass, send, login, fetch, finish, restart, now)
+            return now.return_value
 
         form = await ce.flow.async_init(DOMAIN, context={"source": "user"})
         assert form["type"] == "form" and form["step_id"] == "user", form
@@ -346,11 +377,29 @@ async def run(hass: HomeAssistant, restart: int) -> None:
             "house_1": {**household("0001"), "bill_amount": 33.75},
             "house_2": household("0002"),
         }
+        # Change the fake server's data, but not the current poll window.
+        now.return_value += 60
+        await entry.runtime_data.async_refresh()
+        assert fetch.await_count == 1
+        check_cached_household(hass, entry, 5.4)
+        assert await ce.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert fetch.await_count == 1
+        check_cached_household(hass, entry, 5.4)
+        now.return_value += 86400 - 61
+        await entry.runtime_data.async_refresh()
+        assert fetch.await_count == 1
+        assert entry.runtime_data.update_interval == timedelta(seconds=1)
+        check_cached_household(hass, entry, 5.4)
+        now.return_value += 1
         await entry.runtime_data.async_refresh()
         assert fetch.await_count == 2
+        assert entry.runtime_data.update_interval == timedelta(days=1)
         assert float(get_state("house_1_bill_amount").state) == 33.75
         assert float(get_state("house_2_bill_amount").state) == 5.4
+        print("Manual refresh and reload reused the cache through second 86399")
         fetch.side_effect = RateLimited()
+        now.return_value += 86401
         with unittest.TestCase().assertLogs(level="ERROR"):
             await entry.runtime_data.async_refresh()
         failure = entry.runtime_data.last_exception
@@ -358,26 +407,56 @@ async def run(hass: HomeAssistant, restart: int) -> None:
         assert failure.retry_after == 86400
         assert not entry.runtime_data.last_update_success
         assert not ce.flow.async_progress_by_handler(DOMAIN)
+        assert fetch.await_count == 3
+        await entry.runtime_data.async_refresh()
+        assert fetch.await_count == 3
+        assert not entry.runtime_data.last_update_success
         fetch.side_effect = None
+        now.return_value += 86401
         await entry.runtime_data.async_refresh()
         assert entry.runtime_data.last_update_success
+        assert fetch.await_count == 4
         print("Rate limit reported to Home Assistant with a 24-hour retry delay")
 
         fetch.side_effect = WaterError()
+        now.return_value += 86401
         with unittest.TestCase().assertLogs(level="ERROR"):
             await entry.runtime_data.async_refresh()
         assert not entry.runtime_data.last_update_success
+        assert isinstance(entry.runtime_data.last_exception, UpdateFailed)
+        assert entry.runtime_data.last_exception.retry_after == 86400
+        assert fetch.await_count == 5
         assert not ce.flow.async_progress_by_handler(DOMAIN)
         assert get_state("house_1_bill_amount").state == "unavailable"
-        fetch.side_effect = None
+        # An outage lasting two days allows only one real attempt in each window.
+        for delta in (1, 3600, 82798):
+            now.return_value += delta
+            await entry.runtime_data.async_refresh()
+            assert fetch.await_count == 5
+            assert not entry.runtime_data.last_update_success
+        assert entry.runtime_data.last_exception.retry_after == 1
+        now.return_value += 2
         await entry.runtime_data.async_refresh()
+        assert fetch.await_count == 6
+        assert not entry.runtime_data.last_update_success
+        assert entry.runtime_data.last_exception.retry_after == 86400
+        assert not await ce.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state == config_entries.ConfigEntryState.SETUP_RETRY
+        assert fetch.await_count == 6
+        fetch.side_effect = None
+        now.return_value += 86401
+        assert await ce.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert fetch.await_count == 7
         assert float(get_state("house_1_bill_amount").state) == 33.75
-        print("Independent household updates, transient failure and recovery passed")
+        print("Repeated outages, blocked reload, and next-day recovery passed")
         original = fetch.return_value
         fetch.return_value = {
             "house_1": household("0001"),
             "house_3": household("0003"),
         }
+        now.return_value += 86401
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         assert get_state("house_2_bill_amount").state == "unavailable"
@@ -386,6 +465,7 @@ async def run(hass: HomeAssistant, restart: int) -> None:
             == 3
         )
         fetch.return_value = original
+        now.return_value += 86401
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         assert float(get_state("house_2_bill_amount").state) == 5.4
@@ -396,6 +476,7 @@ async def run(hass: HomeAssistant, restart: int) -> None:
         ]:
             if source == "reauth":
                 fetch.side_effect = InvalidAuth()
+                now.return_value += 86401
                 with unittest.TestCase().assertLogs(level="ERROR"):
                     await entry.runtime_data.async_refresh()
                 await hass.async_block_till_done()
@@ -418,6 +499,7 @@ async def run(hass: HomeAssistant, restart: int) -> None:
             assert form["errors"] == {"base": "wrong_account"}, form
             assert send.await_count == previous
             hass.data[COOLDOWNS].clear()
+            now.return_value += 86401
             form = await ce.flow.async_configure(form["flow_id"], {"phone": PHONE})
             assert form["step_id"] == "verify"
             assert send.await_count == previous + 1
@@ -461,6 +543,7 @@ async def run(hass: HomeAssistant, restart: int) -> None:
             return original
 
         fetch.side_effect = renewed_fetch
+        now.return_value += 86401
         await entry.runtime_data.async_refresh()
         assert entry.runtime_data.last_update_success
         assert entry.data["token"] == next_token
@@ -481,6 +564,7 @@ async def run(hass: HomeAssistant, restart: int) -> None:
 
         request.side_effect = portal
         fetch.side_effect = rate_limited_after_renewal
+        now.return_value += 86401
         with unittest.TestCase().assertLogs(level="ERROR"):
             await entry.runtime_data.async_refresh()
         assert not entry.runtime_data.last_update_success
@@ -489,18 +573,23 @@ async def run(hass: HomeAssistant, restart: int) -> None:
         fetch.side_effect = None
         request.side_effect = portal
         print("Password retry, optional fallback, token renewal and persistence passed")
+        now.return_value += 86401
         assert await ce.async_reload(entry.entry_id)
         await hass.async_block_till_done()
+        assert float(get_state("house_1_bill_amount").state) == 33.75
         assert float(get_state("house_1_reading_end").state) == 9
         assert await ce.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.state == config_entries.ConfigEntryState.NOT_LOADED
         assert all(v.state == "unavailable" for v in hass.states.async_all("sensor"))
         print("Unload passed", flush=True)
+        return now.return_value
 
 
-async def check_restart(hass, send, login, fetch, finish, restart):
+async def check_restart(hass, send, login, fetch, finish, restart, now):
     """Load the persisted entry in a new Core instance, without a fresh OTP."""
+    from custom_components.szxqwater.api import WaterError
+
     ce = hass.config_entries
     (entry,) = ce.async_entries(DOMAIN)
     saved = {
@@ -511,7 +600,45 @@ async def check_restart(hass, send, login, fetch, finish, restart):
         "login_digest": entry.data["login_digest"],
     }
     assert dict(entry.data) == saved
-    if restart == 2:
+    if restart == 1:
+        # This Core has no pending validated client. The previous Core wrote a
+        # different amount than the fake server would now return.
+        assert await ce.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.state == config_entries.ConfigEntryState.LOADED
+        assert entry.runtime_data.client.session_data["token"] == saved["token"]
+        check_cached_household(hass, entry, 33.75)
+        now.return_value += 86399
+        await entry.runtime_data.async_refresh()
+        check_cached_household(hass, entry, 33.75)
+        fetch.assert_not_called()
+        login.assert_not_called()
+        send.assert_not_called()
+        print("New Core restored typed bill data without a portal request")
+        now.return_value += 2
+        fetch.side_effect = WaterError()
+        with unittest.TestCase().assertLogs(level="ERROR"):
+            await entry.runtime_data.async_refresh()
+        assert not entry.runtime_data.last_update_success
+        assert entry.runtime_data.last_exception.retry_after == 86400
+        fetch.assert_awaited_once()
+        assert await ce.async_unload(entry.entry_id)
+        return
+
+    # A failed or cancelled poll must survive a complete Core restart even
+    # when the next request would succeed. Don't reuse an older snapshot.
+    assert not await ce.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state == config_entries.ConfigEntryState.SETUP_RETRY
+    now.return_value += 86399
+    assert not await ce.async_reload(entry.entry_id)
+    assert entry.state == config_entries.ConfigEntryState.SETUP_RETRY
+    fetch.assert_not_called()
+    login.assert_not_called()
+    send.assert_not_called()
+    print(f"Core restart {restart} respected a failed or interrupted poll")
+    now.return_value += 2
+    if restart == 3:
         # A stale hand-off from a parallel flow cannot override the saved session.
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -520,7 +647,7 @@ async def check_restart(hass, send, login, fetch, finish, restart):
 
         stale = WaterClient(async_get_clientsession(hass), PHONE, token="stale")
         remember_client(hass, PHONE, stale)
-    assert await ce.async_setup(entry.entry_id)
+    assert await ce.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state == config_entries.ConfigEntryState.LOADED
     assert entry.runtime_data.client.session_data["token"] == saved["token"]
@@ -531,8 +658,31 @@ async def check_restart(hass, send, login, fetch, finish, restart):
     login.assert_not_called()
     send.assert_not_called()
     print(f"Core restart {restart} restored the previous session with no SMS")
-    if restart == 1:
+    if restart == 2:
+        # Cancel an actual refresh task once the mock request is in flight.
+        # Persisting the reservation only after completion would fail restart 3.
+        started = asyncio.Event()
+
+        async def wait_for_cancellation():
+            started.set()
+            await asyncio.Event().wait()
+
+        now.return_value += 86401
+        fetch.side_effect = wait_for_cancellation
+        task = asyncio.create_task(entry.runtime_data.async_refresh())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+        finally:
+            task.cancel()
+            with unittest.TestCase().assertRaises(asyncio.CancelledError):
+                await task
+            fetch.side_effect = None
+        assert fetch.await_count == 2
+        assert not await ce.async_reload(entry.entry_id)
+        assert entry.state == config_entries.ConfigEntryState.SETUP_RETRY
+        assert fetch.await_count == 2
         assert await ce.async_unload(entry.entry_id)
+        print("Cancelled in-flight refresh retained its 24-hour reservation")
         return
     for incomplete in ({"phone": PHONE}, {"token": "missing-phone"}):
         await ce.async_unload(entry.entry_id)
@@ -562,6 +712,7 @@ async def check_restart(hass, send, login, fetch, finish, restart):
     (flow,) = ce.flow.async_progress_by_handler(DOMAIN)
     assert flow["context"]["source"] == "reauth"
     send.assert_not_called()
+    now.return_value += 86401
     form = await ce.flow.async_configure(flow["flow_id"], {"phone": PHONE})
     assert form["step_id"] == "verify", form
     send.assert_awaited_once()
@@ -575,11 +726,11 @@ async def check_restart(hass, send, login, fetch, finish, restart):
     print("Legacy entry repaired in place, obsolete credentials removed")
 
 
-async def main(directory: str, restart: int) -> None:
+async def main(directory: str, restart: int, timestamp: float) -> float:
     """Always release HA resources, including on an assertion failure."""
     hass = HomeAssistant(directory)
     try:
-        await run(hass, restart)
+        return await run(hass, restart, timestamp)
     finally:
         await hass.async_stop(force=True)
 
@@ -587,5 +738,6 @@ async def main(directory: str, restart: int) -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix="ha-check-") as d:
         prepare(d)
-        for restart in range(3):
-            asyncio.run(main(d, restart=restart))
+        timestamp = datetime.fromisoformat(SESSION["session_started"]).timestamp()
+        for restart in range(4):
+            timestamp = asyncio.run(main(d, restart, timestamp))
