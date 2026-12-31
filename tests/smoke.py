@@ -47,11 +47,11 @@ class OfflineResolver(ThreadedResolver):
 
 def household(suffix: str) -> dict:
     """Exercise the real parsers, including removal of identifying attributes."""
-    from custom_components.szxqwater.parse import bills, readings, tiers
+    from custom_components.szxqwater.parse import bills
 
     now = datetime(2026, 12, 16, 8, 0, tzinfo=UTC)
     private_field = "synthetic-customer-secret"
-    data, _ = bills(
+    data = bills(
         {
             "wT1UL": "216",
             "wT2UL": "300",
@@ -87,32 +87,10 @@ def household(suffix: str) -> dict:
         now.date(),
     )
     data.update(
-        readings(
-            {
-                "S_ZhangDanXX": [
-                    {
-                        "S_BSH": private_field,
-                        "S_CollectDate": "2026-12-16 15:00:00",
-                        "S_CollectNum": "11.00",
-                    },
-                    {
-                        "S_BSH": private_field,
-                        "S_CollectDate": "2026-12-15 15:00:00",
-                        "S_CollectNum": "10.55",
-                    },
-                ]
-            }
-        )
-    )
-    data.update(
-        tiers([{"S_JieTiMC": "第一阶梯", "N_DJ": 2.7, "I_SL": 2, "N_JieTiJE": 5.4}])
-    )
-    data.update(
         label=f"户号 ••••{suffix}",
         last_update=now,
         session_started=now - timedelta(hours=24),
         session_age_hours=24.0,
-        session_expires=None,
     )
     assert private_field not in str(data)
     return data
@@ -126,7 +104,7 @@ def prepare(directory: str) -> None:
     assert all((dst / n).is_file() for n in ["manifest.json", "api.py", "sensor.py"])
 
 
-async def run(hass: HomeAssistant, restart: bool) -> None:
+async def run(hass: HomeAssistant, restart: int) -> None:
     """Load the actual integration, registries, forms and sensor platform."""
     loader.async_setup(hass)
     hass.config.skip_pip = True
@@ -201,7 +179,7 @@ async def run(hass: HomeAssistant, restart: bool) -> None:
             return await ce.flow.async_configure(form["flow_id"], data)
 
         if restart:
-            await check_restart(hass, send, login, fetch, finish)
+            await check_restart(hass, send, login, fetch, finish, restart)
             return
 
         form = await ce.flow.async_init(DOMAIN, context={"source": "user"})
@@ -258,6 +236,13 @@ async def run(hass: HomeAssistant, restart: bool) -> None:
         assert dict(entry.data) == {"phone": PHONE, **SESSION}
         assert PHONE not in entry.title
         assert entry.runtime_data.update_interval == timedelta(days=1)
+        assert "recorder" not in hass.config.components
+        from custom_components.szxqwater import statistics
+
+        with patch.object(statistics, "get_instance") as recorder:
+            await statistics.async_import_bills(hass, entry.runtime_data.data)
+            recorder.assert_not_called()
+        print("External statistics skipped cleanly without Recorder")
         assert fetch.await_count == 1, fetch.await_count
         dupe = await ce.flow.async_init(
             DOMAIN, context={"source": "user"}, data={"phone": PHONE}
@@ -287,39 +272,65 @@ async def run(hass: HomeAssistant, restart: bool) -> None:
         def get_state(uid_key):
             return hass.states.get(uid[uid_key])
 
-        assert float(get_state("house_1_bill_amount").state) == 5.4
-        assert (
-            get_state("house_1_bill_amount").attributes["unit_of_measurement"] == "CNY"
-        )
-        assert get_state("house_1_bill_usage").attributes["unit_of_measurement"] == "m³"
-        assert get_state("house_1_bill_date").state == "2026-12-15"
-        assert len(states) == 46 and len(ents) == 74
+        expected_sensors = {
+            "arrears": 2.7,
+            "prepaid": 1.4,
+            "net_due": 1.3,
+            "bill_period": "2026-12",
+            "bill_date": "2026-12-15",
+            "payment_status": "unpaid",
+            "bill_amount": 5.4,
+            "bill_usage": 2,
+            "bill_unit_price": 2.7,
+            "reading_start": 7,
+            "reading_end": 9,
+            "current_balance": 0,
+            "previous_balance": 0,
+            "previous_amount": 2.7,
+            "previous_usage": 1,
+            "year_amount": 8.1,
+            "year_usage": 3,
+            "bill_count": 2,
+            "tier_1_limit": 216,
+            "tier_2_limit": 300,
+            "tier_1_remaining": 213,
+            "session_started": "2026-12-15T08:00:00+00:00",
+            "last_update": "2026-12-16T08:00:00+00:00",
+        }
+        assert len(states) == len(ents) == 46
+        assert set(uid) == {
+            f"{household_id}_{key}"
+            for household_id in ("house_1", "house_2")
+            for key in expected_sensors
+        }
+        for number in (1, 2):
+            for key, expected in expected_sensors.items():
+                state = get_state(f"house_{number}_{key}")
+                actual = (
+                    state.state if isinstance(expected, str) else float(state.state)
+                )
+                assert actual == expected, (key, actual, expected)
         assert (
             get_state("house_1_session_started").attributes["session_age_hours"] == 24.0
         )
-        for key, expected, unit in [
-            ("current_balance", 0, "CNY"),
-            ("tier_1_limit", 216, "m³"),
-            ("tier_2_limit", 300, "m³"),
-            ("tier_1_remaining", 213, "m³"),
-        ]:
-            state = get_state(f"house_1_{key}")
-            assert float(state.state) == expected
-            assert state.attributes["unit_of_measurement"] == unit
-        optional = ("latest_reading", "reading_time", "daily_usage", "reading_day")
-        registry = er.async_get(hass)
-        for key in optional:
-            entity_id = uid[f"house_1_{key}"]
-            assert registry.async_get(entity_id).disabled
-            assert hass.states.get(entity_id) is None
-        print(
-            "Balance, tier limits, estimated remaining volume and optional meter defaults passed"
-        )
-        assert len(get_state("house_1_bill_period").attributes["bills"]) == 2
-        assert len(get_state("house_1_bill_period").attributes["tiers"]) == 1
-        assert get_state("house_1_payment_status").state == "unpaid"
-        assert float(get_state("house_1_year_amount").state) == 8.1
-        assert float(get_state("house_1_net_due").state) == 1.3
+        for key in (
+            "tier_1_limit",
+            "tier_2_limit",
+            "tier_1_remaining",
+            "bill_usage",
+            "reading_end",
+        ):
+            assert get_state(f"house_1_{key}").attributes["unit_of_measurement"] == "m³"
+        for key in ("current_balance", "year_amount", "bill_amount"):
+            assert (
+                get_state(f"house_1_{key}").attributes["unit_of_measurement"] == "CNY"
+            )
+        meter = get_state("house_1_reading_end")
+        assert meter.attributes["state_class"] == "total_increasing"
+        assert meter.attributes["device_class"] == "water"
+        history = get_state("house_1_bill_period").attributes
+        assert len(history["bills"]) == 2 and "tiers" not in history
+        print("All 23 sensors per household and cumulative water metadata passed")
         assert "synthetic-customer-secret" not in str(states)
         assert "金额" in get_state("house_1_bill_amount").name, get_state(
             "house_1_bill_amount"
@@ -437,7 +448,7 @@ async def run(hass: HomeAssistant, restart: bool) -> None:
             print(source, done["reason"], "passed", flush=True)
         # Force exactly one failed read. The client's real fallback must renew
         # its token, retry the read and let the coordinator persist the new token.
-        next_token = "mock-renewed"
+        next_token = "mock-first-renewal"
         client = entry.runtime_data.client
         request.side_effect = [
             _Expired(),
@@ -460,22 +471,27 @@ async def run(hass: HomeAssistant, restart: bool) -> None:
             value not in str(hass.states.async_all("sensor"))
             for value in (entry.data["login_digest"], next_token, PASSWORD)
         )
+        # Simulate a later update where a new login succeeds but the bill
+        # service is rate limited. Its new token must still survive restart.
+        next_token = "mock-renewed"
+
+        async def rate_limited_after_renewal():
+            await client._password_login(entry.data["login_digest"])
+            raise RateLimited
+
+        request.side_effect = portal
+        fetch.side_effect = rate_limited_after_renewal
+        with unittest.TestCase().assertLogs(level="ERROR"):
+            await entry.runtime_data.async_refresh()
+        assert not entry.runtime_data.last_update_success
+        assert entry.data["token"] == next_token
+        assert send.await_count == 4
         fetch.side_effect = None
         request.side_effect = portal
         print("Password retry, optional fallback, token renewal and persistence passed")
-        for key in optional:
-            registry.async_update_entity(uid[f"house_1_{key}"], disabled_by=None)
         assert await ce.async_reload(entry.entry_id)
         await hass.async_block_till_done()
-        meter = get_state("house_1_latest_reading")
-        assert meter.attributes["state_class"] == "total_increasing"
-        assert meter.attributes["device_class"] == "water"
-        assert len(meter.attributes["readings"]) == 2
-        assert get_state("house_1_reading_time").state.startswith("2026-12-16T")
-        assert float(get_state("house_1_daily_usage").state) == 0.45
-        assert get_state("house_1_reading_day").state == "2026-12-16"
-        assert get_state("house_2_latest_reading") is None
-        print("Opt-in remote meter data and long-term water statistics metadata passed")
+        assert float(get_state("house_1_reading_end").state) == 9
         assert await ce.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.state == config_entries.ConfigEntryState.NOT_LOADED
@@ -483,7 +499,7 @@ async def run(hass: HomeAssistant, restart: bool) -> None:
         print("Unload passed", flush=True)
 
 
-async def check_restart(hass, send, login, fetch, finish):
+async def check_restart(hass, send, login, fetch, finish, restart):
     """Load the persisted entry in a new Core instance, without a fresh OTP."""
     ce = hass.config_entries
     (entry,) = ce.async_entries(DOMAIN)
@@ -495,6 +511,15 @@ async def check_restart(hass, send, login, fetch, finish):
         "login_digest": entry.data["login_digest"],
     }
     assert dict(entry.data) == saved
+    if restart == 2:
+        # A stale hand-off from a parallel flow cannot override the saved session.
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        from custom_components.szxqwater import remember_client
+        from custom_components.szxqwater.api import WaterClient
+
+        stale = WaterClient(async_get_clientsession(hass), PHONE, token="stale")
+        remember_client(hass, PHONE, stale)
     assert await ce.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state == config_entries.ConfigEntryState.LOADED
@@ -505,7 +530,10 @@ async def check_restart(hass, send, login, fetch, finish):
     fetch.assert_awaited_once()
     login.assert_not_called()
     send.assert_not_called()
-    print("Core restart restored the previous session with no SMS")
+    print(f"Core restart {restart} restored the previous session with no SMS")
+    if restart == 1:
+        assert await ce.async_unload(entry.entry_id)
+        return
     for incomplete in ({"phone": PHONE}, {"token": "missing-phone"}):
         await ce.async_unload(entry.entry_id)
         ce.async_update_entry(entry, data=incomplete)
@@ -547,7 +575,7 @@ async def check_restart(hass, send, login, fetch, finish):
     print("Legacy entry repaired in place, obsolete credentials removed")
 
 
-async def main(directory: str, restart: bool) -> None:
+async def main(directory: str, restart: int) -> None:
     """Always release HA resources, including on an assertion failure."""
     hass = HomeAssistant(directory)
     try:
@@ -559,5 +587,5 @@ async def main(directory: str, restart: bool) -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix="ha-check-") as d:
         prepare(d)
-        asyncio.run(main(d, restart=False))
-        asyncio.run(main(d, restart=True))
+        for restart in range(3):
+            asyncio.run(main(d, restart=restart))

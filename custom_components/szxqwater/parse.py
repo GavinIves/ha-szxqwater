@@ -15,8 +15,13 @@ def number(value: Any) -> float | None:
     """Keep unknown values distinct from an actual zero."""
     if value is None or isinstance(value, bool):
         return None
+    raw = str(value).strip()
+    if "," in raw and not re.fullmatch(
+        r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:[.][0-9]+)?", raw
+    ):
+        return None
     try:
-        parsed = Decimal(str(value).strip().replace(",", ""))
+        parsed = Decimal(raw.replace(",", ""))
     except InvalidOperation:
         return None
     if not parsed.is_finite() or parsed.copy_abs() >= Decimal("1e15"):
@@ -75,7 +80,7 @@ def _bill(row: Record) -> Record:
     }
 
 
-def bills(payload: Record, today: date) -> tuple[Record, Record | None]:
+def bills(payload: Record, today: date) -> Record:
     """Separate a next-year bill issued in December from the current-year totals."""
     rows = payload.get("S_ZhangDanXX")
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -131,64 +136,4 @@ def bills(payload: Record, today: date) -> tuple[Record, Record | None]:
         result["tier_1_remaining"] = max(
             0.0, round(result["tier_1_limit"] - result["year_usage"], 6)
         )
-    return result, ordered[0] if ordered else None
-
-
-def tiers(rows: Any) -> Record:
-    """Attach all fee bands while exposing known residential tiers individually."""
-    result: Record = {"tiers": []}
-    if not isinstance(rows, list):
-        return result
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        name = str(row.get("S_JieTiMC") or "")
-        fields = {
-            "price": number(row.get("N_DJ")),
-            "usage": number(row.get("I_SL")),
-            "amount": number(row.get("N_JieTiJE")),
-        }
-        if all(v is None for v in fields.values()):
-            continue
-        index = re.search(r"[一二三123]", name)
-        level = (
-            {"一": 1, "二": 2, "三": 3, "1": 1, "2": 2, "3": 3}.get(index[0])
-            if index
-            else None
-        )
-        result["tiers"].append({"level": level, **fields})
-        if level is not None:
-            result.update({f"tier_{level}_{k}": v for k, v in fields.items()})
-    return result
-
-
-def readings(payload: Any) -> Record:
-    """Keep readings for a single meter. Never subtract across gaps or replacements."""
-    result: Record = {"readings": []}
-    rows = payload.get("S_ZhangDanXX") if isinstance(payload, dict) else payload
-    if not isinstance(rows, list):
-        return result
-    samples = []
-    for row in rows:
-        if not isinstance(row, dict):
-            continue
-        at = timestamp(row.get("S_CollectDate"))
-        value = number(row.get("S_CollectNum"))
-        if at and value is not None and value >= 0:
-            samples.append((at, value, str(row.get("S_BSH") or "")))
-    if not samples:
-        return result
-    samples.sort(key=lambda item: item[0], reverse=True)
-    at, value, meter = samples[0]
-    result.update(reading_time=at, latest_reading=value)
-    by_day: dict[date, float] = {}
-    for time, reading, serial in samples:
-        if serial == meter:
-            by_day.setdefault(time.date(), reading)
-    result["readings"] = [
-        {"date": day.isoformat(), "reading": val} for day, val in by_day.items()
-    ][:16]
-    previous = by_day.get(at.date() - timedelta(days=1))
-    if previous is not None and previous <= value:
-        result.update(daily_usage=round(value - previous, 6), reading_day=at.date())
     return result

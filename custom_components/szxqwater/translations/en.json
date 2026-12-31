@@ -95,9 +95,6 @@
         "state_attributes": {
           "bills": {
             "name": "Bills"
-          },
-          "tiers": {
-            "name": "Tier details"
           }
         }
       },
@@ -156,23 +153,6 @@
       "bill_count": {
         "name": "Bills this year"
       },
-      "latest_reading": {
-        "name": "Latest meter reading",
-        "state_attributes": {
-          "readings": {
-            "name": "Readings"
-          }
-        }
-      },
-      "reading_time": {
-        "name": "Latest reading time"
-      },
-      "daily_usage": {
-        "name": "Latest daily consumption"
-      },
-      "reading_day": {
-        "name": "Daily consumption date"
-      },
       "last_update": {
         "name": "Last successful update"
       },
@@ -183,36 +163,6 @@
             "name": "Verified session age (hours)"
           }
         }
-      },
-      "session_expires": {
-        "name": "Session expires"
-      },
-      "tier_1_price": {
-        "name": "Tier 1 unit price"
-      },
-      "tier_1_usage": {
-        "name": "Tier 1 consumption"
-      },
-      "tier_1_amount": {
-        "name": "Tier 1 amount"
-      },
-      "tier_2_price": {
-        "name": "Tier 2 unit price"
-      },
-      "tier_2_usage": {
-        "name": "Tier 2 consumption"
-      },
-      "tier_2_amount": {
-        "name": "Tier 2 amount"
-      },
-      "tier_3_price": {
-        "name": "Tier 3 unit price"
-      },
-      "tier_3_usage": {
-        "name": "Tier 3 consumption"
-      },
-      "tier_3_amount": {
-        "name": "Tier 3 amount"
       }
     }
   }

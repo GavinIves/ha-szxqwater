@@ -95,9 +95,6 @@
         "state_attributes": {
           "bills": {
             "name": "账单记录"
-          },
-          "tiers": {
-            "name": "阶梯明细"
           }
         }
       },
@@ -156,23 +153,6 @@
       "bill_count": {
         "name": "本年账单数"
       },
-      "latest_reading": {
-        "name": "最新水表读数",
-        "state_attributes": {
-          "readings": {
-            "name": "抄表记录"
-          }
-        }
-      },
-      "reading_time": {
-        "name": "最新抄表时间"
-      },
-      "daily_usage": {
-        "name": "最近一日用水量"
-      },
-      "reading_day": {
-        "name": "日用水量对应日期"
-      },
       "last_update": {
         "name": "上次更新成功时间"
       },
@@ -183,36 +163,6 @@
             "name": "本次会话已验证时长（小时）"
           }
         }
-      },
-      "session_expires": {
-        "name": "登录有效期至"
-      },
-      "tier_1_price": {
-        "name": "第一阶梯单价"
-      },
-      "tier_1_usage": {
-        "name": "第一阶梯用水量"
-      },
-      "tier_1_amount": {
-        "name": "第一阶梯金额"
-      },
-      "tier_2_price": {
-        "name": "第二阶梯单价"
-      },
-      "tier_2_usage": {
-        "name": "第二阶梯用水量"
-      },
-      "tier_2_amount": {
-        "name": "第二阶梯金额"
-      },
-      "tier_3_price": {
-        "name": "第三阶梯单价"
-      },
-      "tier_3_usage": {
-        "name": "第三阶梯用水量"
-      },
-      "tier_3_amount": {
-        "name": "第三阶梯金额"
       }
     }
   }

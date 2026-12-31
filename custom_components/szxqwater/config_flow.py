@@ -1,6 +1,5 @@
 """Sign in to the water portal via SMS from the Home Assistant UI."""
 
-import re
 from collections.abc import Mapping
 from hashlib import sha256
 from time import monotonic
@@ -27,6 +26,7 @@ from .api import (
     SMSRejected,
     WaterClient,
     WaterError,
+    valid_phone,
 )
 from .const import DOMAIN
 
@@ -97,9 +97,10 @@ class WaterConfigFlow(ConfigFlow, domain=DOMAIN):
         error = None
         if user_input is not None:
             phone = user_input["phone"].strip()
-            if not re.fullmatch(r"1[3-9][0-9]{9}", phone):
+            stored_phone = self._entry.data.get("phone") if self._entry else None
+            if not valid_phone(phone):
                 error = "invalid_phone"
-            elif self._entry and self._entry.data.get("phone", phone) != phone:
+            elif valid_phone(stored_phone) and stored_phone != phone:
                 error = "wrong_account"
             else:
                 existing = await self.async_set_unique_id(
@@ -166,7 +167,9 @@ class WaterConfigFlow(ConfigFlow, domain=DOMAIN):
                 except (WaterError, ClientError, TimeoutError):
                     error = "cannot_connect"
                 else:
-                    return await self.async_step_fallback(user_input)
+                    return await self.async_step_fallback(
+                        {CONF_PASSWORD: user_input.get(CONF_PASSWORD)}
+                    )
 
         return self.async_show_form(
             step_id="verify",

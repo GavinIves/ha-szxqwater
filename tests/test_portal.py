@@ -5,6 +5,7 @@ import hashlib
 import json
 import unittest
 from datetime import UTC, date, datetime
+from unittest.mock import patch
 
 from custom_components.szxqwater import api, parse
 
@@ -52,33 +53,28 @@ LOGIN = {"Token": "session-EXCLUDE", "ReturnCode": True, "ReturnData": [PROFILE]
 BILL = {
     "S_HM": "EXCLUDE",
     "N_QianFeiJE": 17.25,
+    "wT1UL": "216",
+    "wT2UL": "300",
     "N_YuCunKJE": 1.1,
     "S_ZhangDanXX": [
         {
             "I_FeeID": "EXCLUDE",
             "I_ZhangWuNY": 202612,
+            "DL_KaiZhang": "2026-12-16 12:15:00",
+            "I_ShangCiCM": 6,
+            "I_BenCiCM": 10,
+            "N_JieYu_BenQi": "0",
             "N_JE": 19.0,
             "I_SL": 4,
             "I_XiaoZhang": 0,
         }
     ],
 }
-METER = {
-    "S_ZhangDanXX": [
-        {
-            "S_BSH": "EXCLUDE",
-            "S_CollectDate": "2026-12-17 10:00:00",
-            "S_CollectNum": "5.23",
-        }
-    ]
-}
-TIERS = [{"S_JieTiMC": "第一阶梯", "N_DJ": 4.75, "I_SL": 4, "N_JieTiJE": 19.0}]
 
 
 def new_client(*responses):
     session = Session(*responses)
     client = api.WaterClient(session, PHONE)
-    client.read_tiers = client.read_meter = True
     return client, session
 
 
@@ -88,12 +84,8 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             json.dumps(json.dumps(LOGIN)),
             ACCOUNT * 2,
             BILL,
-            METER,
-            TIERS,
             ACCOUNT,
             BILL,
-            METER,
-            TIERS,
         )
         await client.async_login_sms("001236")
         self.assertEqual(len(session.calls), 2)
@@ -107,10 +99,16 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         value = next(iter(snapshot.values()))
         self.assertEqual(value["net_due"], 16.15)
         self.assertEqual(value["payment_status"], "unpaid")
-        self.assertEqual(value["tier_1_price"], 4.75)
-        self.assertEqual(value["latest_reading"], 5.23)
-        self.assertIsNone(value["session_expires"])
-        self.assertEqual(len(session.calls), 9)
+        self.assertEqual(value["reading_end"], 10)
+        self.assertEqual(value["bill_unit_price"], 4.75)
+        self.assertEqual(value["current_balance"], 0)
+        self.assertTrue(
+            {"session_expires", "tiers", "readings", "latest_reading"}.isdisjoint(value)
+        )
+        self.assertEqual(
+            [url.removeprefix(api._API) for _, url, _ in session.calls],
+            [api._LOGIN, api._HOUSEHOLDS, api._BILLS, api._HOUSEHOLDS, api._BILLS],
+        )
         method, url, req = session.calls[0]
         self.assertEqual((method, url), ("POST", api._API + api._LOGIN))
         self.assertEqual(
@@ -129,7 +127,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(url.startswith("https://www.szxqwater.com/"))
             self.assertEqual(req["headers"]["Authorization"], LOGIN["Token"])
         self.assertEqual(
-            session.calls[4][2]["params"], {"FeeID": "EXCLUDE", "YM": "202612"}
+            session.calls[2][2]["params"]["UserNo"], ACCOUNT[0]["CustomerNO"]
         )
 
     async def test_sms_form(self):
@@ -167,26 +165,41 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             LOGIN,
             ACCOUNT,
             {**LOGIN, "Token": "first"},
-            BILL,
             401,
             {**LOGIN, "Token": "fresh"},
-            METER,
-            TIERS,
+            BILL,
         )
         await client.async_login_sms("001236")
         await client.async_enable_fallback("testpass")
         data = next(iter((await client.async_fetch()).values()))
-        self.assertEqual(data["latest_reading"], 5.23)
-        self.assertEqual(session.calls[6][2]["headers"]["Authorization"], "fresh")
-        self.assertEqual(session.calls[5][2]["headers"]["Authorization"], "")
-        self.assertEqual(session.calls[5][2]["json"]["DengLuFangShi"], 3)
-        self.assertEqual(session.calls[5][2]["json"]["S_UserFlag"], "registered-user")
+        self.assertEqual(data["reading_end"], 10)
+        original, renewal, retry = session.calls[3:]
+        self.assertEqual(original[:2], ("GET", api._API + api._BILLS))
+        self.assertEqual(retry[:2], original[:2])
+        self.assertEqual(retry[2]["params"], original[2]["params"])
+        self.assertEqual(original[2]["headers"]["Authorization"], "first")
+        self.assertEqual(retry[2]["headers"]["Authorization"], "fresh")
+        self.assertEqual(renewal[:2], ("POST", api._API + api._LOGIN))
+        self.assertEqual(renewal[2]["headers"]["Authorization"], "")
+        self.assertEqual(renewal[2]["json"]["DengLuFangShi"], 3)
+        self.assertEqual(renewal[2]["json"]["S_UserFlag"], "registered-user")
         self.assertNotIn("testpass", str(session.calls))
         self.assertEqual(client.session_data["token"], "fresh")
         self.assertNotIn("password", client.session_data)
         self.assertEqual(
-            sum(url.endswith(api._BILLS) for _, url, _ in session.calls), 1
+            sum(url.endswith(api._HOUSEHOLDS) for _, url, _ in session.calls), 1
         )
+
+    async def test_renewal_followed_by_rate_limit(self):
+        client, session = new_client(
+            LOGIN, ACCOUNT, LOGIN, 401, {**LOGIN, "Token": "renewed"}, 429
+        )
+        await client.async_login_sms("001236")
+        await client.async_enable_fallback("testpass")
+        with self.assertRaises(api.RateLimited):
+            await client.async_fetch()
+        self.assertEqual(client.session_data["token"], "renewed")
+        self.assertEqual(len(session.calls), 6)
 
     async def test_renewal_cannot_loop(self):
         client, session = new_client(
@@ -216,13 +229,28 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             await client.async_enable_fallback("testpass")
         self.assertNotIn("login_digest", client.session_data)
 
-    async def test_optional_data_absent(self):
-        client, _ = new_client(LOGIN, ACCOUNT, BILL, 404, 404)
+    async def test_one_bill_request_per_distinct_household(self):
+        accounts = ACCOUNT + [{"CustomerNO": "demo-9999"}] + ACCOUNT
+        client, session = new_client(LOGIN, accounts, BILL, {**BILL, "N_QianFeiJE": 99})
         await client.async_login_sms("1234")
-        result = next(iter((await client.async_fetch()).values()))
-        self.assertEqual(result["bill_amount"], 19)
-        self.assertNotIn("latest_reading", result)
-        self.assertEqual(result["tiers"], [])
+        result = await client.async_fetch()
+        self.assertEqual(len(result), 2)
+        self.assertEqual({x["arrears"] for x in result.values()}, {17.25, 99})
+        self.assertEqual(
+            [url for _, url, _ in session.calls[2:]], [api._API + api._BILLS] * 2
+        )
+        self.assertEqual(
+            [q["params"]["UserNo"] for _, _, q in session.calls[2:]],
+            ["demo-0056", "demo-9999"],
+        )
+
+    async def test_malformed_customer_numbers_never_reach_billing(self):
+        for number in (True, False, None, "", "  ", "a\nb"):
+            with self.subTest(number=number):
+                client, session = new_client(LOGIN, [{"CustomerNO": number}])
+                with self.assertRaises(api.WaterError):
+                    await client.async_login_sms("001236")
+                self.assertEqual(len(session.calls), 2)
 
     async def test_login_errors(self):
         for replies, exc in [
@@ -258,18 +286,34 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m for m, _, _ in session.calls], ["GET", "GET"])
         self.assertEqual(client.session_data["token"], "existing")
 
-    def test_expiry(self):
-        ts = 1900000000
-        encoded = (
-            base64.urlsafe_b64encode(json.dumps({"exp": ts}).encode())
-            .decode()
-            .rstrip("=")
-        )
-        self.assertEqual(
-            api._expiry(f"Bearer header.{encoded}.sig"), datetime.fromtimestamp(ts, UTC)
-        )
-        for token in ("", "opaque", "a.%%%.$", "h.e30.s"):
-            self.assertIsNone(api._expiry(token))
+    async def test_token_without_a_login_timestamp_is_usable(self):
+        session = Session(ACCOUNT, BILL)
+        client = api.WaterClient(session, PHONE, token="legacy")
+        data = next(iter((await client.async_fetch()).values()))
+        self.assertEqual(client.session_data, {"token": "legacy"})
+        self.assertIsNone(data["session_started"])
+        self.assertIsNone(data["session_age_hours"])
+
+    async def test_validation_cache_expires(self):
+        client, session = new_client(LOGIN, ACCOUNT, [{"CustomerNO": "new-1234"}], BILL)
+        await client.async_login_sms("1234")
+        with patch.object(api, "time") as clock:
+            clock.monotonic.return_value = float("inf")
+            await client.async_fetch()
+        self.assertEqual(session.calls[3][2]["params"]["UserNo"], "new-1234")
+
+    async def test_malformed_login_is_not_cached(self):
+        for response in (
+            {**LOGIN, "Token": "bad\nvalue"},
+            {**LOGIN, "ReturnData": []},
+            {**LOGIN, "ReturnData": [{"S_UserPhone": "different"}]},
+        ):
+            client, session = new_client(response)
+            with self.assertRaises(api.WaterError):
+                await client.async_login_sms("1234")
+            self.assertEqual(len(session.calls), 1)
+            with self.assertRaises(api.InvalidAuth):
+                _ = client.session_data
 
 
 class ParseTests(unittest.TestCase):
@@ -281,7 +325,7 @@ class ParseTests(unittest.TestCase):
             {"I_ZhangWuNY": p, "I_SL": 4, "N_JE": a}
             for p, a in [(202601, 0.1), (202701, 8), (202612, 0.2)]
         ]
-        data, _ = parse.bills({"S_ZhangDanXX": rows}, date(2026, 12, 30))
+        data = parse.bills({"S_ZhangDanXX": rows}, date(2026, 12, 30))
         self.assertEqual(data["year_amount"], 0.3)
         self.assertEqual(data["year_usage"], 8)
         self.assertEqual(data["bill_count"], 2)
@@ -289,28 +333,27 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(data["previous_amount"], 0.2)
         self.assertIsNone(data["net_due"])
 
-    def test_meter_reset_gaps_and_duplicates(self):
-        def row(day, amount, meter="a"):
-            return {"S_BSH": meter, "S_CollectDate": day, "S_CollectNum": amount}
-
-        now = row("2026-01-03", 12.3)
-        for prior in (
-            row("2026-01-02", 82),
-            row("2026-01-01", 3),
-            row("2026-01-02", 3, "b"),
-        ):
-            self.assertNotIn("daily_usage", parse.readings([prior, now]))
-        data = parse.readings(
-            [row("2026/1/2 10:00:00", 8), now, row("2026-01-02 18:00:00", 12.1)]
+    def test_tier_allowance_balances_and_meter(self):
+        today = date(2026, 12, 18)
+        data = parse.bills(BILL, today)
+        self.assertEqual(data["bill_amount"], 19.0)
+        self.assertEqual(data["bill_unit_price"], 4.75)
+        self.assertEqual(data["current_balance"], 0)
+        self.assertEqual(data["bill_date"], date(2026, 12, 16))
+        self.assertEqual(
+            data["reading_end"] - data["reading_start"], data["bill_usage"]
         )
-        self.assertEqual(data["daily_usage"], 0.2)
-        self.assertEqual(len(data["readings"]), 2)
+        self.assertEqual(data["tier_1_limit"], 216)
+        self.assertEqual(data["tier_2_limit"], 300)
+        self.assertEqual(data["tier_1_remaining"], 212)
+        data = parse.bills({**BILL, "wT1UL": "3"}, today)
+        self.assertEqual(data["tier_1_remaining"], 0)
 
     def test_missing_and_bad_data(self):
         self.assertEqual(parse.number("0.00"), 0)
         for value in [None, "", False, "--", "NaN", "inf"]:
             self.assertIsNone(parse.number(value))
-        data, _ = parse.bills(
+        data = parse.bills(
             {"S_ZhangDanXX": [], "N_QianFeiJE": 0, "N_YuCunKJE": 15}, date.today()
         )
         self.assertEqual(data["net_due"], 0)

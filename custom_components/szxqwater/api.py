@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import binascii
 import hashlib
 import json
 import re
@@ -22,9 +21,8 @@ _SMS = "wangting/UserInfo/FaSongYZM"
 _LOGIN = "wangting/UserInfo/Login"
 _HOUSEHOLDS = "WaterBill/WaterBill/GetUserList_TuoMin"
 _BILLS = "WaterBill/WaterBill/GetWaterBillInfo2024_TuoMin"
-_DETAIL = "WaterBill/WaterBill/GetWaterBillDetail"
-_READINGS = "WangTing/ChaoBiaoCXFK/GetChaoBiaoInfo"
 _TIMEOUT = aiohttp.ClientTimeout(total=30)
+VALIDATION_TTL = 60
 
 
 class WaterError(Exception):
@@ -55,16 +53,19 @@ class _Expired(InvalidAuth):
     """The current session was rejected."""
 
 
-def _expiry(token: str) -> datetime | None:
-    """Read an optional JWT expiry hint only for scheduling. Never trust it for auth."""
-    parts = token.removeprefix("Bearer ").split(".")
-    if len(parts) != 3:
-        return None
-    try:
-        payload = json.loads(base64.urlsafe_b64decode(parts[1] + "==="))
-        return datetime.fromtimestamp(int(payload["exp"]), UTC)
-    except (binascii.Error, ValueError, KeyError, TypeError, OSError, OverflowError):
-        return None
+def valid_phone(value: Any) -> bool:
+    """Accept only a mobile number in the format used by the service hall."""
+    return isinstance(value, str) and re.fullmatch(r"1[3-9][0-9]{9}", value) is not None
+
+
+def valid_token(value: Any) -> bool:
+    """Check that an opaque session can safely be sent as a header."""
+    return (
+        isinstance(value, str)
+        and bool(value.strip())
+        and value.isascii()
+        and value.isprintable()
+    )
 
 
 def _decode(raw: str, login: bool) -> Any:
@@ -75,27 +76,32 @@ def _decode(raw: str, login: bool) -> Any:
             break
         try:
             value = json.loads(value.lstrip("\ufeff"))
+        except RecursionError:
+            raise WaterError from None
         except ValueError:
             break
+    raw_message = value.get("ReturnMessage") if isinstance(value, dict) else value
     message = (
-        str(value.get("ReturnMessage") or "")
-        if isinstance(value, dict)
-        else value
-        if isinstance(value, str)
-        else ""
+        "".join(raw_message.lower().split()) if isinstance(raw_message, str) else ""
     )
-    if "频繁" in message or "一天后再" in message:
+    if any(word in message for word in ("频繁", "一天后再", "次数已达上限")):
         raise RateLimited
     if not login and any(
-        word in message.lower()
+        word in message
         for word in (
             "未登录",
             "重新登录",
             "登录过期",
+            "登录已过期",
             "登录超时",
+            "登录已超时",
             "登录失效",
+            "登录已失效",
+            "会话已过期",
             "token过期",
+            "token已过期",
             "token失效",
+            "token已失效",
         )
     ):
         raise _Expired
@@ -114,7 +120,7 @@ def _window(today: date) -> tuple[str, str]:
 
 def _sms_body(phone: str) -> dict[str, str]:
     """Serialize the request exactly as the service hall's SMS form does."""
-    if not re.fullmatch(r"1[3-9][0-9]{9}", phone):
+    if not valid_phone(phone):
         raise SMSRejected
     rule = "".join(secrets.choice("0123456789") for _ in range(5))
     rule += str((time.time_ns() // 1_000_000) % 100_000_000)
@@ -145,23 +151,23 @@ class WaterClient:
     ) -> None:
         self._session = session
         self._phone = phone
-        self._token = token
+        self._token = token.strip() if valid_token(token) else ""
         self._started = parse.timestamp(session_started)
-        self._expires = _expiry(token) if token else None
         self._lock = asyncio.Lock()
         self._validated: list[str] | None = None
-        self._username = username
-        self._login_digest = login_digest
+        self._validated_until = 0.0
+        self._username = username if isinstance(username, str) else None
+        self._login_digest = login_digest if isinstance(login_digest, str) else None
         self._renewed = False
-        self.read_meter = False
-        self.read_tiers = False
 
     @property
     def session_data(self) -> dict[str, str]:
         """Return only the minimum credential and its start time, never the code."""
-        if not self._token or not self._started:
+        if not self._token:
             raise InvalidAuth
-        data = {"token": self._token, "session_started": self._started.isoformat()}
+        data = {"token": self._token}
+        if self._started is not None:
+            data["session_started"] = self._started.isoformat()
         if self._username and self._login_digest:
             data.update(username=self._username, login_digest=self._login_digest)
         return data
@@ -197,7 +203,7 @@ class WaterClient:
                 if response.status != 200:
                     raise WaterError
                 return _decode(await response.text(encoding="utf-8-sig"), login)
-        except (aiohttp.ClientError, TimeoutError, UnicodeError, ValueError):
+        except (aiohttp.ClientError, OSError, ValueError):
             # aiohttp exceptions and response bodies can include personal identifiers.
             raise WaterError from None
 
@@ -214,7 +220,12 @@ class WaterClient:
 
     async def async_login_sms(self, code: str) -> None:
         """Exchange a code for the portal session and check linked households."""
-        if not code or not code.isascii() or not code.isdigit():
+        if (
+            not valid_phone(self._phone)
+            or not isinstance(code, str)
+            or not code.isascii()
+            or not code.isdigit()
+        ):
             raise InvalidAuth
         obj = await self._request(
             _LOGIN,
@@ -226,6 +237,7 @@ class WaterClient:
         )
         self._accept_login(obj, sms=True)
         self._validated = await self._households()
+        self._validated_until = time.monotonic() + VALIDATION_TTL
 
     def _accept_login(self, obj: Any, *, sms: bool) -> None:
         """Bind the session to the verified phone. Do not retain the profile."""
@@ -234,7 +246,9 @@ class WaterClient:
         if obj.get("ReturnCode") in (False, 0, "0", "false"):
             raise InvalidAuth
         token = obj.get("Token")
-        if not isinstance(token, str) or not token.strip() or not token.isprintable():
+        if obj.get("ReturnCode") not in (True, 1, "1", "true") or not valid_token(
+            token
+        ):
             raise WaterError
         rows = obj.get("ReturnData")
         if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
@@ -244,15 +258,19 @@ class WaterClient:
             raise InvalidAuth
         username = profile.get("S_UserFlag")
         if sms:
+            self._validated = None
             self._username = (
-                username if isinstance(username, str) and username.strip() else None
+                username
+                if isinstance(username, str)
+                and username.strip()
+                and username.isprintable()
+                else None
             )
             self._login_digest = None
         elif not username or username != self._username:
             raise InvalidAuth
         self._token = token.strip()
         self._started = datetime.now(UTC)
-        self._expires = _expiry(self._token)
 
     async def async_enable_fallback(self, password: str) -> None:
         """Check an explicitly supplied password before enabling background login."""
@@ -295,29 +313,16 @@ class WaterClient:
             raise WaterError
         if not rows:
             raise NoHousehold
-        numbers = []
+        numbers = {}
         for row in rows:
-            if not isinstance(row, dict) or not isinstance(
-                row.get("CustomerNO"), (str, int)
-            ):
+            raw = row.get("CustomerNO") if isinstance(row, dict) else None
+            if isinstance(raw, bool) or not isinstance(raw, (str, int)):
                 raise WaterError
-            number = str(row["CustomerNO"]).strip()
-            if not number:
+            number = str(raw)
+            if not number.strip() or not number.isprintable():
                 raise WaterError
-            if number not in numbers:
-                numbers.append(number)
-        return numbers
-
-    async def _optional(self, path: str, **params: str) -> Any:
-        """Older water meters may have no daily telemetry or tier details."""
-        try:
-            return await self._get(path, **params)
-        except (RateLimited, InvalidAuth):
-            raise
-        except WaterError:
-            if not self._token:
-                raise
-            return None
+            numbers[number.strip()] = None
+        return list(numbers)
 
     async def _household(self, customer: str, today: date) -> parse.Record:
         start, end = _window(today)
@@ -325,26 +330,9 @@ class WaterClient:
         if not isinstance(data, dict):
             raise WaterError
         try:
-            result, latest = parse.bills(data, today)
-        except ValueError:
+            result = parse.bills(data, today)
+        except (ValueError, ArithmeticError, RecursionError):
             raise WaterError from None
-        meter = None
-        if self.read_meter:
-            meter = await self._optional(
-                _READINGS,
-                UserNo=customer,
-                starTime=(today - timedelta(days=15)).isoformat(),
-                endTime=today.isoformat(),
-            )
-        result.update(parse.readings(meter))
-        detail = None
-        if latest and self.read_tiers:
-            fee_id = latest.get("I_FeeID") or latest.get("I_FEEID")
-            if fee_id:
-                detail = await self._optional(
-                    _DETAIL, FeeID=str(fee_id), YM=str(latest["I_ZhangWuNY"])
-                )
-        result.update(parse.tiers(detail))
         suffix = customer[-4:] if len(customer) > 4 else ""
         result.update(
             label=f"水费户号 ••••{suffix}",
@@ -359,13 +347,14 @@ class WaterClient:
             self._renewed = False
             result = {}
             validated, self._validated = self._validated, None
+            if time.monotonic() >= self._validated_until:
+                validated = None
             for customer in validated or await self._households():
                 key = hashlib.sha256(f"{self._phone}\0{customer}".encode()).hexdigest()
                 result[key] = await self._household(customer, today)
             for household in result.values():
                 household.update(
                     session_started=self._started,
-                    session_expires=self._expires,
                     session_age_hours=round(
                         max(0, (datetime.now(UTC) - self._started).total_seconds())
                         / 3600,

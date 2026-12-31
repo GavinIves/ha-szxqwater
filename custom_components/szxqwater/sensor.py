@@ -23,34 +23,31 @@ from .coordinator import WaterConfigEntry, WaterCoordinator
 PARALLEL_UPDATES = 0
 
 
-def _money(key: str, *, enabled: bool = True) -> SensorEntityDescription:
+def _money(key: str) -> SensorEntityDescription:
     return SensorEntityDescription(
         key=key,
         translation_key=key,
         device_class=SensorDeviceClass.MONETARY,
         native_unit_of_measurement="CNY",
         suggested_display_precision=2,
-        entity_registry_enabled_default=enabled,
     )
 
 
-def _usage(key: str, *, enabled: bool = True) -> SensorEntityDescription:
+def _usage(key: str) -> SensorEntityDescription:
     return SensorEntityDescription(
         key=key,
         translation_key=key,
         native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         icon="mdi:water",
-        entity_registry_enabled_default=enabled,
     )
 
 
-def _price(key: str, *, enabled: bool = True) -> SensorEntityDescription:
+def _price(key: str) -> SensorEntityDescription:
     return SensorEntityDescription(
         key=key,
         translation_key=key,
         native_unit_of_measurement="CNY/m³",
         icon="mdi:currency-cny",
-        entity_registry_enabled_default=enabled,
     )
 
 
@@ -77,7 +74,13 @@ SENSORS = (
     _usage("bill_usage"),
     _price("bill_unit_price"),
     _usage("reading_start"),
-    _usage("reading_end"),
+    SensorEntityDescription(
+        key="reading_end",
+        translation_key="reading_end",
+        device_class=SensorDeviceClass.WATER,
+        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+    ),
     _money("current_balance"),
     _money("previous_balance"),
     _money("previous_amount"),
@@ -90,46 +93,14 @@ SENSORS = (
     SensorEntityDescription(
         key="bill_count", translation_key="bill_count", icon="mdi:counter"
     ),
-    # Only the cumulative physical meter belongs in long-term water statistics.
-    SensorEntityDescription(
-        key="latest_reading",
-        translation_key="latest_reading",
-        device_class=SensorDeviceClass.WATER,
-        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        entity_registry_enabled_default=False,
-    ),
-    SensorEntityDescription(
-        key="reading_time",
-        translation_key="reading_time",
-        device_class=SensorDeviceClass.TIMESTAMP,
-        entity_registry_enabled_default=False,
-    ),
-    _usage("daily_usage", enabled=False),
-    SensorEntityDescription(
-        key="reading_day",
-        translation_key="reading_day",
-        device_class=SensorDeviceClass.DATE,
-        entity_registry_enabled_default=False,
-    ),
     *(
         SensorEntityDescription(
             key=key,
             translation_key=key,
             device_class=SensorDeviceClass.TIMESTAMP,
             entity_category=EntityCategory.DIAGNOSTIC,
-            entity_registry_enabled_default=key != "session_expires",
         )
-        for key in ("last_update", "session_started", "session_expires")
-    ),
-    *(
-        factory(f"tier_{tier}_{suffix}", enabled=False)
-        for tier in range(1, 4)
-        for suffix, factory in (
-            ("price", _price),
-            ("usage", _usage),
-            ("amount", _money),
-        )
+        for key in ("last_update", "session_started")
     ),
 )
 
@@ -206,9 +177,7 @@ class WaterSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
         """Expose only curated history and the verified session age."""
         values = self.coordinator.data.get(self._household, {})
         if self.entity_description.key == "bill_period":
-            return {"bills": values.get("bills", []), "tiers": values.get("tiers", [])}
-        if self.entity_description.key == "latest_reading":
-            return {"readings": values.get("readings", [])}
+            return {"bills": values.get("bills", [])}
         if self.entity_description.key == "session_started":
             return {"session_age_hours": values.get("session_age_hours")}
         return None

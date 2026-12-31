@@ -7,11 +7,11 @@ from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import InvalidAuth, NoHousehold, RateLimited, WaterClient, WaterError
 from .const import DOMAIN, UPDATE_INTERVAL
+from .statistics import async_import_bills
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,36 +35,14 @@ class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
             always_update=False,
         )
         self.client = client
+        self._entry_data = entry.data
 
     async def _async_update_data(self) -> HouseholdData:
         """Ask the user for a new code only when a session is rejected."""
         try:
-            entry = self.config_entry
-            if entry is not None:
-                # The portal currently returns 404 for these optional endpoints.
-                enabled = {
-                    item.translation_key
-                    for item in er.async_entries_for_config_entry(
-                        er.async_get(self.hass), entry.entry_id
-                    )
-                    if not item.disabled and item.translation_key
-                }
-                self.client.read_meter = bool(
-                    enabled
-                    & {"latest_reading", "reading_time", "daily_usage", "reading_day"}
-                )
-                self.client.read_tiers = any(
-                    key.startswith(("tier_1_", "tier_2_", "tier_3_"))
-                    and key.endswith(("_usage", "_amount", "_price"))
-                    for key in enabled
-                )
-            result = await self.client.async_fetch()
-            session = self.client.session_data
-            if entry is not None and session["token"] != entry.data["token"]:
-                self.hass.config_entries.async_update_entry(
-                    entry, data={**entry.data, **session}
-                )
-            return result
+            snapshot = await self.client.async_fetch()
+            await async_import_bills(self.hass, snapshot)
+            return snapshot
         except InvalidAuth:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -83,3 +61,22 @@ class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
             raise UpdateFailed(
                 translation_domain=DOMAIN, translation_key="update_failed"
             ) from None
+        finally:
+            # Login may succeed before a later request fails or gets rate-limited.
+            self._save_renewed_session()
+
+    def _save_renewed_session(self) -> None:
+        """Persist a new token unless a newer config flow replaced this account."""
+        entry = self.config_entry
+        if entry is None or entry.data != self._entry_data:
+            return
+        try:
+            session = self.client.session_data
+        except InvalidAuth:
+            # A missing token must not mask an existing reauthentication error.
+            return
+        if session["token"] != entry.data.get("token"):
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, **session}
+            )
+            self._entry_data = entry.data

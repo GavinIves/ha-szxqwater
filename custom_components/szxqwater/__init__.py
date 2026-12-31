@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import WaterClient
+from .api import VALIDATION_TTL, WaterClient, valid_phone, valid_token
 from .const import DOMAIN
 from .coordinator import WaterConfigEntry, WaterCoordinator
 
@@ -13,28 +13,29 @@ PLATFORMS = (Platform.SENSOR,)
 
 
 @callback
-def remember_client(hass: HomeAssistant, username: str, client: WaterClient) -> None:
+def remember_client(hass: HomeAssistant, phone: str, client: WaterClient) -> None:
     """Use the validated client once to avoid a duplicate household lookup."""
     pending = hass.data.setdefault(DOMAIN, {})
-    pending[username] = client
+    pending[phone] = client
 
     def expire() -> None:
-        if pending.get(username) is client:
-            pending.pop(username)
+        if pending.get(phone) is client:
+            pending.pop(phone)
 
-    hass.loop.call_later(60, expire)
+    hass.loop.call_later(VALIDATION_TTL, expire)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> bool:
     """Authenticate and load all households before creating sensors."""
     phone = entry.data.get("phone")
     token = entry.data.get("token")
-    if not phone or not token:
+    if not valid_phone(phone) or not valid_token(token):
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="invalid_auth"
         )
     client = hass.data.get(DOMAIN, {}).pop(phone, None)
-    if client is None:
+    # A second flow can replace a pending client before the entry reloads.
+    if client is None or {"phone": phone, **client.session_data} != entry.data:
         client = WaterClient(
             async_get_clientsession(hass),
             phone,
