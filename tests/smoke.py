@@ -27,8 +27,12 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = "szxqwater"
 COMP = Path("custom_components") / DOMAIN
-USER = "synthetic1234"
-PASS = "offline-password"
+PHONE = "13" + "0" * 9
+CODE = "012345"
+PASSWORD = "offline-example"
+PORTAL_USER = "mock-user"
+SESSION = {"token": "mock-session", "session_started": "2026-12-16T08:00:00+00:00"}
+COOLDOWNS = "szxqwater_sms_cooldowns"
 
 
 class OfflineResolver(ThreadedResolver):
@@ -49,6 +53,8 @@ def household(suffix: str) -> dict:
     private_field = "synthetic-customer-secret"
     data, _ = bills(
         {
+            "wT1UL": "216",
+            "wT2UL": "300",
             "N_YuCunKJE": 1.4,
             "N_QianFeiJE": 2.7,
             "S_HM": private_field,
@@ -59,6 +65,7 @@ def household(suffix: str) -> dict:
                     "I_ShangCiCM": 7,
                     "I_BenCiCM": 9,
                     "N_JieYu_ShangQi": 0,
+                    "N_JieYu_BenQi": "0",
                     "N_JE": "5.4",
                     "I_SL": "2",
                     "I_XiaoZhang": 0,
@@ -70,6 +77,7 @@ def household(suffix: str) -> dict:
                     "I_ShangCiCM": 6,
                     "I_BenCiCM": 7,
                     "N_JieYu_ShangQi": 0,
+                    "N_JieYu_BenQi": "0",
                     "N_JE": 2.7,
                     "I_SL": 1,
                     "I_XiaoZhang": 1,
@@ -102,7 +110,8 @@ def household(suffix: str) -> dict:
     data.update(
         label=f"户号 ••••{suffix}",
         last_update=now,
-        session_started=now,
+        session_started=now - timedelta(hours=24),
+        session_age_hours=24.0,
         session_expires=None,
     )
     assert private_field not in str(data)
@@ -117,7 +126,7 @@ def prepare(directory: str) -> None:
     assert all((dst / n).is_file() for n in ["manifest.json", "api.py", "sensor.py"])
 
 
-async def run(hass: HomeAssistant) -> None:
+async def run(hass: HomeAssistant, restart: bool) -> None:
     """Load the actual integration, registries, forms and sensor platform."""
     loader.async_setup(hass)
     hass.config.skip_pip = True
@@ -126,59 +135,136 @@ async def run(hass: HomeAssistant) -> None:
     assert DOMAIN in await loader.async_get_custom_components(hass)
     assert await bootstrap.async_load_base_functionality(hass)
     from custom_components.szxqwater.api import (
+        _HOUSEHOLDS,
+        _LOGIN,
         InvalidAuth,
         NoHousehold,
         RateLimited,
         WaterClient,
         WaterError,
+        _Expired,
     )
 
     print("Core", __version__, "ready", flush=True)
+    real_login = WaterClient.async_login_sms
+    real_fallback = WaterClient.async_enable_fallback
+    next_token = SESSION["token"]
+
+    def portal(path, params=None, body=None):
+        if path == _HOUSEHOLDS:
+            return [{"CustomerNO": "synthetic-household"}]
+        assert path == _LOGIN
+        if body["DengLuFangShi"] == 1:
+            assert body["S_YZM"] == CODE
+        else:
+            assert body["DengLuFangShi"] == 3
+            assert body["S_UserFlag"] == PORTAL_USER
+            assert PASSWORD not in str(body)
+        return {
+            "ReturnCode": 1,
+            "Token": next_token,
+            "ReturnData": [{"S_UserPhone": PHONE, "S_UserFlag": PORTAL_USER}],
+        }
+
     with (
         patch(
             "homeassistant.helpers.aiohttp_client._async_make_resolver",
             new=lambda hass: OfflineResolver(),
         ),
-        patch.object(WaterClient, "async_validate", new_callable=AsyncMock) as validate,
+        patch.object(WaterClient, "async_send_sms", new_callable=AsyncMock) as send,
+        patch.object(
+            WaterClient, "async_login_sms", autospec=True, side_effect=real_login
+        ) as login,
+        patch.object(
+            WaterClient,
+            "async_enable_fallback",
+            autospec=True,
+            side_effect=real_fallback,
+        ) as fallback,
+        patch.object(WaterClient, "_request", side_effect=portal) as request,
+        patch("custom_components.szxqwater.api.datetime") as clock,
         patch.object(WaterClient, "async_fetch", new_callable=AsyncMock) as fetch,
     ):
+        clock.now.return_value = datetime.fromisoformat(SESSION["session_started"])
         fetch.return_value = {
             "house_1": household("0001"),
             "house_2": household("0002"),
         }
+
+        async def finish(form, token, password=None):
+            """Drive the real sign-in methods against synthetic portal responses."""
+            nonlocal next_token
+            next_token = token
+            data = {"code": CODE}
+            if password:
+                data["password"] = password
+            return await ce.flow.async_configure(form["flow_id"], data)
+
+        if restart:
+            await check_restart(hass, send, login, fetch, finish)
+            return
+
         form = await ce.flow.async_init(DOMAIN, context={"source": "user"})
         assert form["type"] == "form" and form["step_id"] == "user", form
         view = _BaseFlowManagerView(ce.flow)
         fields = view._prepare_result_json(form)["data_schema"]
-        assert [f["name"] for f in fields] == ["username", "password"]
-        assert fields[-1]["selector"]["text"]["type"] == "password"
+        assert [f["name"] for f in fields] == ["phone"]
         translated = await async_get_translations(hass, "zh-Hans", "config", [DOMAIN])
-        assert any("密码" in value for value in translated.values()), translated
-        print("Chinese UI and masked password selector passed")
-        creds = {"username": " " + USER + " ", "password": PASS}
+        assert any("验证码" in value for value in translated.values())
+        form = await ce.flow.async_configure(form["flow_id"], {"phone": "123"})
+        assert form["errors"] == {"base": "invalid_phone"}
+        send.assert_not_called()
+        form = await ce.flow.async_configure(form["flow_id"], {"phone": PHONE})
+        assert form["step_id"] == "verify", form
+        fields = view._prepare_result_json(form)["data_schema"]
+        assert {f["name"] for f in fields} == {"code", "password", "resend"}
+        password_field = next(f for f in fields if f["name"] == "password")
+        assert not password_field["required"]
+        assert password_field["selector"]["text"]["type"] == "password"
+        selector = next(f for f in fields if f["name"] == "code")["selector"]["text"]
+        assert (
+            selector["type"] == "password"
+            and selector["autocomplete"] == "one-time-code"
+        )
+        send.assert_awaited_once()
+        form = await ce.flow.async_configure(form["flow_id"], {"resend": True})
+        assert form["errors"] == {"base": "sms_cooldown"}
+        send.assert_awaited_once()
+        login.assert_not_called()
+        # Simulate expiry of the portal's per-number resend cooldown.
+        hass.data[COOLDOWNS].clear()
+        form = await ce.flow.async_configure(form["flow_id"], {"resend": True})
+        assert form["step_id"] == "verify" and not form.get("errors")
+        assert send.await_count == 2
+        print("Chinese SMS UI, explicit send, resend and cooldown passed")
         for ex, key in [
             (InvalidAuth, "invalid_auth"),
             (NoHousehold, "no_household"),
+            (RateLimited, "rate_limited"),
             (WaterError, "cannot_connect"),
             (TimeoutError, "cannot_connect"),
         ]:
-            validate.side_effect = ex()
-            form = await ce.flow.async_configure(form["flow_id"], creds)
+            login.side_effect = ex()
+            form = await ce.flow.async_configure(form["flow_id"], {"code": CODE})
             assert form["type"] == "form" and form["errors"] == {"base": key}, form
-        validate.side_effect = None
-        done = await ce.flow.async_configure(form["flow_id"], creds)
+        login.side_effect = real_login
+        done = await finish(form, SESSION["token"])
+        assert login.await_args.args[-1] == CODE
+        fallback.assert_not_called()
         assert done["type"] == "create_entry", done
         entry = done["result"]
         await hass.async_block_till_done()
         assert entry.state == config_entries.ConfigEntryState.LOADED, entry.state
-        assert entry.data["username"] == USER and USER not in entry.title
+        assert dict(entry.data) == {"phone": PHONE, **SESSION}
+        assert PHONE not in entry.title
         assert entry.runtime_data.update_interval == timedelta(days=1)
         assert fetch.await_count == 1, fetch.await_count
-        dupe = await ce.flow.async_init(DOMAIN, context={"source": "user"}, data=creds)
-        assert dupe["type"] == "abort" and dupe["reason"] == "already_configured", dupe
-        print(
-            "Entry setup, errors, duplicate guard and daily interval passed", flush=True
+        dupe = await ce.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={"phone": PHONE}
         )
+        assert dupe["type"] == "abort" and dupe["reason"] == "already_configured", dupe
+        assert send.await_count == 2
+        print("Entry setup, errors, duplicate guard and daily interval passed")
         states = hass.states.async_all("sensor")
         ents = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         uid = {e.unique_id: e.entity_id for e in ents}
@@ -207,25 +293,40 @@ async def run(hass: HomeAssistant) -> None:
         )
         assert get_state("house_1_bill_usage").attributes["unit_of_measurement"] == "m³"
         assert get_state("house_1_bill_date").state == "2026-12-15"
-        assert get_state("house_1_reading_time").state.startswith("2026-12-16T")
-        assert len(states) == 46 and len(ents) == 66
+        assert len(states) == 46 and len(ents) == 74
         assert (
-            get_state("house_1_latest_reading").attributes["state_class"]
-            == "total_increasing"
+            get_state("house_1_session_started").attributes["session_age_hours"] == 24.0
         )
-        assert get_state("house_1_latest_reading").attributes["device_class"] == "water"
+        for key, expected, unit in [
+            ("current_balance", 0, "CNY"),
+            ("tier_1_limit", 216, "m³"),
+            ("tier_2_limit", 300, "m³"),
+            ("tier_1_remaining", 213, "m³"),
+        ]:
+            state = get_state(f"house_1_{key}")
+            assert float(state.state) == expected
+            assert state.attributes["unit_of_measurement"] == unit
+        optional = ("latest_reading", "reading_time", "daily_usage", "reading_day")
+        registry = er.async_get(hass)
+        for key in optional:
+            entity_id = uid[f"house_1_{key}"]
+            assert registry.async_get(entity_id).disabled
+            assert hass.states.get(entity_id) is None
+        print(
+            "Balance, tier limits, estimated remaining volume and optional meter defaults passed"
+        )
         assert len(get_state("house_1_bill_period").attributes["bills"]) == 2
         assert len(get_state("house_1_bill_period").attributes["tiers"]) == 1
-        assert len(get_state("house_1_latest_reading").attributes["readings"]) == 2
         assert get_state("house_1_payment_status").state == "unpaid"
-        assert float(get_state("house_1_daily_usage").state) == 0.45
         assert float(get_state("house_1_year_amount").state) == 8.1
         assert float(get_state("house_1_net_due").state) == 1.3
         assert "synthetic-customer-secret" not in str(states)
         assert "金额" in get_state("house_1_bill_amount").name, get_state(
             "house_1_bill_amount"
         ).name
-        assert all(USER not in str(v) and PASS not in str(v) for v in states)
+        assert all(
+            value not in str(states) for value in (PHONE, CODE, SESSION["token"])
+        )
         assert (
             len(dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id))
             == 2
@@ -298,14 +399,83 @@ async def run(hass: HomeAssistant) -> None:
                 ctx = {"source": source, "entry_id": entry.entry_id}
                 form = await ce.flow.async_init(DOMAIN, context=ctx)
             assert form["type"] == "form" and form["step_id"] == step, form
-            done = await ce.flow.async_configure(
-                form["flow_id"], {"password": PASS + step}
+            assert send.await_count == (2 if source == "reconfigure" else 3)
+            previous = send.await_count
+            form = await ce.flow.async_configure(
+                form["flow_id"], {"phone": "15" + "0" * 9}
             )
+            assert form["errors"] == {"base": "wrong_account"}, form
+            assert send.await_count == previous
+            hass.data[COOLDOWNS].clear()
+            form = await ce.flow.async_configure(form["flow_id"], {"phone": PHONE})
+            assert form["step_id"] == "verify"
+            assert send.await_count == previous + 1
+            fallback.side_effect = InvalidAuth()
+            form = await finish(form, "mock-" + source, PASSWORD)
+            assert form["step_id"] == "fallback" and form["errors"] == {
+                "base": "invalid_password"
+            }
+            login_count = login.await_count
+            fallback.side_effect = real_fallback
+            use_password = source == "reauth"
+            done = await ce.flow.async_configure(
+                form["flow_id"], {"password": PASSWORD} if use_password else {}
+            )
+            assert login.await_count == login_count
+            assert send.await_count == previous + 1
             assert done["type"] == "abort", done
             await hass.async_block_till_done()
-            assert entry.data["password"] == PASS + step
+            expected = {"phone": PHONE, **SESSION, "token": "mock-" + source}
+            if use_password:
+                assert fallback.await_args.args[-1] == PASSWORD
+                assert entry.data["login_digest"] and PASSWORD not in str(entry.data)
+                expected.update(
+                    username=PORTAL_USER, login_digest=entry.data["login_digest"]
+                )
+            assert dict(entry.data) == expected
             assert entry.state == config_entries.ConfigEntryState.LOADED, entry.state
             print(source, done["reason"], "passed", flush=True)
+        # Force exactly one failed read. The client's real fallback must renew
+        # its token, retry the read and let the coordinator persist the new token.
+        next_token = "mock-renewed"
+        client = entry.runtime_data.client
+        request.side_effect = [
+            _Expired(),
+            portal(_LOGIN, body={"DengLuFangShi": 3, "S_UserFlag": PORTAL_USER}),
+            portal(_HOUSEHOLDS),
+        ]
+
+        async def renewed_fetch():
+            assert await client._households() == ["synthetic-household"]
+            return original
+
+        fetch.side_effect = renewed_fetch
+        await entry.runtime_data.async_refresh()
+        assert entry.runtime_data.last_update_success
+        assert entry.data["token"] == next_token
+        assert client.session_data["token"] == next_token
+        assert send.await_count == 4
+        assert not ce.flow.async_progress_by_handler(DOMAIN)
+        assert all(
+            value not in str(hass.states.async_all("sensor"))
+            for value in (entry.data["login_digest"], next_token, PASSWORD)
+        )
+        fetch.side_effect = None
+        request.side_effect = portal
+        print("Password retry, optional fallback, token renewal and persistence passed")
+        for key in optional:
+            registry.async_update_entity(uid[f"house_1_{key}"], disabled_by=None)
+        assert await ce.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        meter = get_state("house_1_latest_reading")
+        assert meter.attributes["state_class"] == "total_increasing"
+        assert meter.attributes["device_class"] == "water"
+        assert len(meter.attributes["readings"]) == 2
+        assert get_state("house_1_reading_time").state.startswith("2026-12-16T")
+        assert float(get_state("house_1_daily_usage").state) == 0.45
+        assert get_state("house_1_reading_day").state == "2026-12-16"
+        assert get_state("house_2_latest_reading") is None
+        print("Opt-in remote meter data and long-term water statistics metadata passed")
         assert await ce.async_unload(entry.entry_id)
         await hass.async_block_till_done()
         assert entry.state == config_entries.ConfigEntryState.NOT_LOADED
@@ -313,11 +483,75 @@ async def run(hass: HomeAssistant) -> None:
         print("Unload passed", flush=True)
 
 
-async def main(directory: str) -> None:
+async def check_restart(hass, send, login, fetch, finish):
+    """Load the persisted entry in a new Core instance, without a fresh OTP."""
+    ce = hass.config_entries
+    (entry,) = ce.async_entries(DOMAIN)
+    saved = {
+        "phone": PHONE,
+        **SESSION,
+        "token": "mock-renewed",
+        "username": PORTAL_USER,
+        "login_digest": entry.data["login_digest"],
+    }
+    assert dict(entry.data) == saved
+    assert await ce.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state == config_entries.ConfigEntryState.LOADED
+    assert entry.runtime_data.client.session_data["token"] == saved["token"]
+    assert (
+        entry.runtime_data.client.session_data["login_digest"] == saved["login_digest"]
+    )
+    fetch.assert_awaited_once()
+    login.assert_not_called()
+    send.assert_not_called()
+    print("Core restart restored the previous session with no SMS")
+    for incomplete in ({"phone": PHONE}, {"token": "missing-phone"}):
+        await ce.async_unload(entry.entry_id)
+        ce.async_update_entry(entry, data=incomplete)
+        with unittest.TestCase().assertLogs(level="WARNING"):
+            assert not await ce.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        (flow,) = ce.flow.async_progress_by_handler(DOMAIN)
+        assert flow["context"]["source"] == "reauth"
+        ce.flow.async_abort(flow["flow_id"])
+        login.assert_not_called()
+        send.assert_not_called()
+        fetch.assert_awaited_once()
+    print("Missing phone or token requested manual reauthentication without SMS")
+
+    # A pre-SMS entry must be repaired explicitly and discard its stale fields.
+    entry_id = entry.entry_id
+    await ce.async_unload(entry_id)
+    ce.async_update_entry(
+        entry,
+        data={"username": "legacy", "password": "obsolete"},
+        unique_id="legacy-example",
+    )
+    with unittest.TestCase().assertLogs(level="WARNING"):
+        assert not await ce.async_setup(entry_id)
+    await hass.async_block_till_done()
+    (flow,) = ce.flow.async_progress_by_handler(DOMAIN)
+    assert flow["context"]["source"] == "reauth"
+    send.assert_not_called()
+    form = await ce.flow.async_configure(flow["flow_id"], {"phone": PHONE})
+    assert form["step_id"] == "verify", form
+    send.assert_awaited_once()
+    done = await finish(form, "mock-repaired")
+    assert done["reason"] == "reauth_successful", done
+    await hass.async_block_till_done()
+    assert ce.async_get_entry(entry_id) is entry
+    assert dict(entry.data) == {"phone": PHONE, **SESSION, "token": "mock-repaired"}
+    assert entry.state == config_entries.ConfigEntryState.LOADED
+    assert await ce.async_unload(entry_id)
+    print("Legacy entry repaired in place, obsolete credentials removed")
+
+
+async def main(directory: str, restart: bool) -> None:
     """Always release HA resources, including on an assertion failure."""
     hass = HomeAssistant(directory)
     try:
-        await run(hass)
+        await run(hass, restart)
     finally:
         await hass.async_stop(force=True)
 
@@ -325,4 +559,5 @@ async def main(directory: str) -> None:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(dir=ROOT / "tests", prefix="ha-check-") as d:
         prepare(d)
-        asyncio.run(main(d))
+        asyncio.run(main(d, restart=False))
+        asyncio.run(main(d, restart=True))

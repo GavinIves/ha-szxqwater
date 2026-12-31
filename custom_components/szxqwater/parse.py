@@ -64,11 +64,12 @@ def _bill(row: Record) -> Record:
         "reading_start": number(row.get("I_ShangCiCM")),
         "reading_end": number(row.get("I_BenCiCM")),
         "previous_balance": number(row.get("N_JieYu_ShangQi")),
+        "current_balance": number(row.get("N_JieYu_BenQi")),
         # The portal shows the invoice action unless this code is -1.
         "invoice_action_available": invoice_code != -1
         if invoice_code is not None
         else None,
-        "payment_status": {"0": "unpaid", "1": "settled"}.get(
+        "payment_status": {"0": "unpaid", "1": "settled", "3": "settled"}.get(
             str(row.get("I_XiaoZhang"))
         ),
     }
@@ -115,6 +116,7 @@ def bills(payload: Record, today: date) -> tuple[Record, Record | None]:
             reading_start=latest["reading_start"],
             reading_end=latest["reading_end"],
             previous_balance=latest["previous_balance"],
+            current_balance=latest["current_balance"],
             payment_status=latest["payment_status"],
         )
         if latest["usage"] and latest["usage"] > 0 and latest["amount"] is not None:
@@ -123,6 +125,12 @@ def bills(payload: Record, today: date) -> tuple[Record, Record | None]:
             result.update(
                 previous_amount=history[1]["amount"], previous_usage=history[1]["usage"]
             )
+    result["tier_1_limit"] = number(payload.get("wT1UL"))
+    result["tier_2_limit"] = number(payload.get("wT2UL"))
+    if result["tier_1_limit"] and result["year_usage"] is not None:
+        result["tier_1_remaining"] = max(
+            0.0, round(result["tier_1_limit"] - result["year_usage"], 6)
+        )
     return result, ordered[0] if ordered else None
 
 

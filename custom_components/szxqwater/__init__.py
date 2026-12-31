@@ -1,7 +1,8 @@
 """Set up Suzhou New District Water from a Home Assistant config entry."""
 
-from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import WaterClient
@@ -13,7 +14,7 @@ PLATFORMS = (Platform.SENSOR,)
 
 @callback
 def remember_client(hass: HomeAssistant, username: str, client: WaterClient) -> None:
-    """Hand off the validated session without writing a token to the config entry."""
+    """Use the validated client once to avoid a duplicate household lookup."""
     pending = hass.data.setdefault(DOMAIN, {})
     pending[username] = client
 
@@ -26,11 +27,21 @@ def remember_client(hass: HomeAssistant, username: str, client: WaterClient) -> 
 
 async def async_setup_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> bool:
     """Authenticate and load all households before creating sensors."""
-    username = entry.data[CONF_USERNAME]
-    client = hass.data.get(DOMAIN, {}).pop(username, None)
+    phone = entry.data.get("phone")
+    token = entry.data.get("token")
+    if not phone or not token:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN, translation_key="invalid_auth"
+        )
+    client = hass.data.get(DOMAIN, {}).pop(phone, None)
     if client is None:
         client = WaterClient(
-            async_get_clientsession(hass), username, entry.data[CONF_PASSWORD]
+            async_get_clientsession(hass),
+            phone,
+            token=token,
+            session_started=entry.data.get("session_started"),
+            username=entry.data.get("username"),
+            login_digest=entry.data.get("login_digest"),
         )
     coordinator = WaterCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()

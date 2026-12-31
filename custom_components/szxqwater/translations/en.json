@@ -4,43 +4,70 @@
     "step": {
       "user": {
         "title": "Sign in to Suzhou New District Water",
-        "description": "Use your online service portal account. Home Assistant stores your credentials to check all linked water accounts once a day.",
+        "description": "Enter the mobile number linked to the water portal. Submitting this form sends an SMS code. Home Assistant saves the number and login session to check linked water accounts daily.",
         "data": {
-          "username": "Portal username",
-          "password": "Portal password"
+          "phone": "Mobile number"
         }
       },
       "reauth_confirm": {
-        "title": "Sign in again",
-        "description": "Enter the current portal password for {name} to resume daily updates.",
+        "title": "Sign in again by SMS",
+        "description": "The saved session for {name} has expired or is missing. Enter the mobile number linked to this portal account and submit to send a code. Daily updates will resume after verification.",
         "data": {
-          "password": "Portal password"
+          "phone": "Mobile number"
         }
       },
       "reconfigure": {
-        "title": "Update the saved password",
-        "description": "Enter the current portal password for {name}. To use another login, add a separate integration entry.",
+        "title": "Renew the login session",
+        "description": "Enter the mobile number already linked to {name}. Submit to send an SMS code. After verification the new session replaces the previous credentials.",
         "data": {
-          "password": "Portal password"
+          "phone": "Mobile number"
+        }
+      },
+      "verify": {
+        "title": "Verify your mobile number",
+        "description": "Enter the code sent to the number ending in {suffix}. To resend, wait 60 seconds, leave the code blank, select the resend option and submit.",
+        "data": {
+          "code": "SMS code",
+          "password": "Portal password (optional)",
+          "resend": "Send a new code"
+        },
+        "data_description": {
+          "password": "Home Assistant verifies the password with the registered username returned by the portal. It saves that username and a reusable credential locally to sign in again when the session expires. Protect your configuration and backups as you would your password. The original password and SMS code are never saved. Leave this field blank to disable automatic login."
+        }
+      },
+      "fallback": {
+        "title": "SMS verification succeeded",
+        "description": "You can retry the portal password or submit an empty field to keep the verified SMS session alone. No new code is needed.",
+        "data": {
+          "password": "Portal password (optional)"
+        },
+        "data_description": {
+          "password": "Home Assistant verifies the password with the registered username returned by the portal. It saves that username and a reusable credential locally to sign in again when the session expires. Protect your configuration and backups as you would your password. The original password and SMS code are never saved. Leave this field blank to disable automatic login."
         }
       }
     },
     "error": {
-      "invalid_auth": "Check your portal username and password.",
-      "cannot_connect": "Unable to retrieve data from the water portal. Try again later.",
+      "invalid_phone": "Enter an 11-digit mainland China mobile number without a country code.",
+      "wrong_account": "Enter the same phone number used to set up this account. For another number, add a separate entry.",
+      "sms_cooldown": "Wait at least 60 seconds between SMS requests for this number.",
+      "sms_rejected": "The portal declined the SMS request. Check the registered number and try again later.",
+      "invalid_auth": "Enter a valid SMS code. If it has expired, request another one.",
+      "cannot_connect": "Unable to connect to the water portal. Try again later.",
       "no_household": "Link a water account in the online portal first, then try again.",
-      "rate_limited": "The portal has limited queries. Wait one day before trying again."
+      "rate_limited": "The water portal is limiting requests. Try again later.",
+      "invalid_password": "The portal rejected this password. Check it and try again.",
+      "no_username": "The portal did not provide a registered username. Leave the password blank and submit to continue without automatic login."
     },
     "abort": {
-      "already_configured": "This login is already configured.",
-      "already_in_progress": "Setup for this login is already in progress.",
+      "already_configured": "This phone is already configured. To sign in again, reconfigure the existing entry.",
+      "already_in_progress": "Setup for this phone is already in progress.",
       "reauth_successful": "Signed in again. Daily updates have resumed.",
-      "reconfigure_successful": "Saved the updated password."
+      "reconfigure_successful": "The new login session was saved."
     }
   },
   "exceptions": {
     "invalid_auth": {
-      "message": "The portal rejected the saved login. Sign in again."
+      "message": "The water portal session is missing or has expired. Sign in again by SMS."
     },
     "no_household": {
       "message": "No linked water accounts found. Check your accounts in the portal."
@@ -99,6 +126,9 @@
       "reading_end": {
         "name": "Closing meter reading"
       },
+      "current_balance": {
+        "name": "Current balance"
+      },
       "previous_balance": {
         "name": "Previous balance"
       },
@@ -113,6 +143,15 @@
       },
       "year_usage": {
         "name": "Billed consumption this year"
+      },
+      "tier_1_limit": {
+        "name": "Annual tier 1 threshold"
+      },
+      "tier_2_limit": {
+        "name": "Annual tier 2 threshold"
+      },
+      "tier_1_remaining": {
+        "name": "Remaining tier 1 allowance this year"
       },
       "bill_count": {
         "name": "Bills this year"
@@ -140,11 +179,8 @@
       "session_started": {
         "name": "Signed in at",
         "state_attributes": {
-          "previous_valid_hours": {
-            "name": "Previous session last seen valid (hours)"
-          },
-          "previous_rejected_hours": {
-            "name": "Previous session first seen rejected (hours)"
+          "session_age_hours": {
+            "name": "Verified session age (hours)"
           }
         }
       },

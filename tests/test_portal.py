@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import unittest
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 
 from custom_components.szxqwater import api, parse
 
@@ -42,7 +42,13 @@ class Session:
 
 
 ACCOUNT = [{"CustomerNO": "demo-0056", "CellPhone": "EXCLUDE"}]
-LOGIN = {"Token": "session-EXCLUDE", "ReturnCode": True}
+PHONE = "1" + "30" + "0" * 8
+PROFILE = {
+    "S_UserPhone": PHONE,
+    "S_UserFlag": "registered-user",
+    "S_UserPass": "EXCLUDE",
+}
+LOGIN = {"Token": "session-EXCLUDE", "ReturnCode": True, "ReturnData": [PROFILE]}
 BILL = {
     "S_HM": "EXCLUDE",
     "N_QianFeiJE": 17.25,
@@ -71,7 +77,9 @@ TIERS = [{"S_JieTiMC": "第一阶梯", "N_DJ": 4.75, "I_SL": 4, "N_JieTiJE": 19.
 
 def new_client(*responses):
     session = Session(*responses)
-    return api.WaterClient(session, "testuser", "testpass"), session
+    client = api.WaterClient(session, PHONE)
+    client.read_tiers = client.read_meter = True
+    return client, session
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
@@ -87,7 +95,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             METER,
             TIERS,
         )
-        await client.async_validate()
+        await client.async_login_sms("001236")
         self.assertEqual(len(session.calls), 2)
         snapshot = await client.async_fetch()
         refreshed = await client.async_fetch()
@@ -95,7 +103,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(refreshed), list(snapshot))
         self.assertNotIn("EXCLUDE", str(snapshot))
         self.assertNotIn("demo-0056", str(snapshot))
-        self.assertNotIn("testuser", str(snapshot))
+        self.assertNotIn(PHONE, str(snapshot))
         value = next(iter(snapshot.values()))
         self.assertEqual(value["net_due"], 16.15)
         self.assertEqual(value["payment_status"], "unpaid")
@@ -108,14 +116,13 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             req["json"],
             {
-                "DengLuFangShi": 3,
-                "S_UserFlag": "testuser",
-                "S_ZhuCeFangShi": hashlib.md5(
-                    b"testuser+testpass", usedforsecurity=False
-                ).hexdigest(),
+                "DengLuFangShi": 1,
+                "S_UserPhone": PHONE,
+                "S_YZM": "001236",
             },
         )
-        self.assertNotIn("testpass", str(session.calls))
+        self.assertNotIn("001236", str(client.session_data))
+        self.assertNotIn("username", client.session_data)
         for method, url, req in session.calls[1:]:
             self.assertEqual(method, "GET")
             self.assertFalse(req["allow_redirects"])
@@ -125,27 +132,93 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             session.calls[4][2]["params"], {"FeeID": "EXCLUDE", "YM": "202612"}
         )
 
-    async def test_401_renews_only_failed_call(self):
-        client, session = new_client(
-            LOGIN, ACCOUNT, BILL, 401, {"Token": "fresh"}, METER, TIERS
+    async def test_sms_form(self):
+        client, session = new_client({"ReturnCode": True})
+        await client.async_send_sms()
+        method, url, req = session.calls[0]
+        self.assertEqual((method, url), ("POST", api._API + api._SMS))
+        payload = json.loads(
+            base64.b64decode(base64.b64decode(req["json"]["Secret"])[8:])
         )
+        self.assertEqual(payload["Phone"], PHONE)
+        rule = payload["Rule"]
+        self.assertTrue(rule.isdigit())
+        items = ["SHMS", "FaSongYZM", "Post", PHONE, rule]
+        text = "|".join(items[int(character) % 5] for character in rule)
+        self.assertEqual(
+            payload["Token"],
+            hashlib.md5(text.encode(), usedforsecurity=False).hexdigest(),
+        )
+        self.assertEqual(len(session.calls), 1)
+
+    async def test_rejected_sms_never_retried(self):
+        for response, exc in [
+            ({"ReturnCode": False}, api.SMSRejected),
+            (TimeoutError(), api.WaterError),
+            (429, api.RateLimited),
+        ]:
+            client, session = new_client(response)
+            with self.assertRaises(exc):
+                await client.async_send_sms()
+            self.assertEqual(len(session.calls), 1)
+
+    async def test_password_fallback_only_retries_interrupted_read(self):
+        client, session = new_client(
+            LOGIN,
+            ACCOUNT,
+            {**LOGIN, "Token": "first"},
+            BILL,
+            401,
+            {**LOGIN, "Token": "fresh"},
+            METER,
+            TIERS,
+        )
+        await client.async_login_sms("001236")
+        await client.async_enable_fallback("testpass")
         data = next(iter((await client.async_fetch()).values()))
         self.assertEqual(data["latest_reading"], 5.23)
-        self.assertIn("previous_rejected_hours", data["session_history"])
-        self.assertEqual(session.calls[5][2]["headers"]["Authorization"], "fresh")
-        self.assertEqual(session.calls[4][2]["headers"]["Authorization"], "")
+        self.assertEqual(session.calls[6][2]["headers"]["Authorization"], "fresh")
+        self.assertEqual(session.calls[5][2]["headers"]["Authorization"], "")
+        self.assertEqual(session.calls[5][2]["json"]["DengLuFangShi"], 3)
+        self.assertEqual(session.calls[5][2]["json"]["S_UserFlag"], "registered-user")
+        self.assertNotIn("testpass", str(session.calls))
+        self.assertEqual(client.session_data["token"], "fresh")
+        self.assertNotIn("password", client.session_data)
         self.assertEqual(
             sum(url.endswith(api._BILLS) for _, url, _ in session.calls), 1
         )
 
     async def test_renewal_cannot_loop(self):
-        client, session = new_client(LOGIN, {"ReturnMessage": "请重新登录"}, LOGIN, 401)
-        with self.assertRaises(api.WaterError):
+        client, session = new_client(
+            LOGIN, ACCOUNT, LOGIN, {"ReturnMessage": "请重新登录"}, LOGIN, 401
+        )
+        await client.async_login_sms("1234")
+        await client.async_enable_fallback("testpass")
+        with self.assertRaises(api.InvalidAuth):
             await client.async_fetch()
-        self.assertEqual(len(session.calls), 4)
+        self.assertEqual(len(session.calls), 6)
+
+    async def test_sms_only_expiry(self):
+        client, session = new_client(LOGIN, ACCOUNT, 401)
+        await client.async_login_sms("001236")
+        with self.assertRaises(api.InvalidAuth):
+            await client.async_fetch()
+        self.assertEqual(len(session.calls), 3)
+
+    async def test_reject_account_mismatch(self):
+        client, _ = new_client(
+            LOGIN,
+            ACCOUNT,
+            {**LOGIN, "ReturnData": [{**PROFILE, "S_UserPhone": "another"}]},
+        )
+        await client.async_login_sms("001236")
+        with self.assertRaises(api.InvalidAuth):
+            await client.async_enable_fallback("testpass")
+        self.assertNotIn("login_digest", client.session_data)
 
     async def test_optional_data_absent(self):
-        client, _ = new_client(LOGIN, ACCOUNT, BILL, 500, TimeoutError())
+        client, _ = new_client(LOGIN, ACCOUNT, BILL, 404, 404)
+        await client.async_login_sms("1234")
         result = next(iter((await client.async_fetch()).values()))
         self.assertEqual(result["bill_amount"], 19)
         self.assertNotIn("latest_reading", result)
@@ -156,7 +229,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             (({"ReturnCode": False, "ReturnMessage": "登录失败"},), api.InvalidAuth),
             ((LOGIN, []), api.NoHousehold),
             ((LOGIN, [{}]), api.WaterError),
-            ((LOGIN, 401, {"ReturnCode": "0"}), api.InvalidAuth),
+            ((LOGIN, 401), api.InvalidAuth),
             ((LOGIN, ACCOUNT, "查询过于频繁，请一天后再进行查询。"), api.RateLimited),
             ((LOGIN, ACCOUNT, 429), api.RateLimited),
             ((LOGIN, ACCOUNT, {"S_ZhangDanXX": [{}]}), api.WaterError),
@@ -167,17 +240,23 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(exc=exc):
                 client, session = new_client(*replies)
                 with self.assertRaises(exc) as caught:
+                    await client.async_login_sms("1234")
                     await client.async_fetch()
                 self.assertNotIn("EXCLUDE", str(caught.exception))
                 self.assertEqual(len(session.calls), len(replies))
 
-    async def test_expired_hint_before_query(self):
-        client, session = new_client(LOGIN, ACCOUNT, LOGIN, ACCOUNT, BILL, METER, TIERS)
-        await client.async_validate()
-        client._validated = None
-        client._expires = datetime.now(UTC) - timedelta(days=1)
-        await client.async_fetch()
-        self.assertEqual(session.calls[2][0], "POST")
+    async def test_restored_session_has_no_post_or_unrequested_queries(self):
+        session = Session(ACCOUNT, BILL)
+        client = api.WaterClient(
+            session,
+            PHONE,
+            token="existing",
+            session_started=datetime.now(UTC).isoformat(),
+        )
+        data = next(iter((await client.async_fetch()).values()))
+        self.assertEqual(data["bill_amount"], 19)
+        self.assertEqual([m for m, _, _ in session.calls], ["GET", "GET"])
+        self.assertEqual(client.session_data["token"], "existing")
 
     def test_expiry(self):
         ts = 1900000000

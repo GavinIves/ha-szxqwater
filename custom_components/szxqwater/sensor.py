@@ -78,11 +78,15 @@ SENSORS = (
     _price("bill_unit_price"),
     _usage("reading_start"),
     _usage("reading_end"),
+    _money("current_balance"),
     _money("previous_balance"),
     _money("previous_amount"),
     _usage("previous_usage"),
     _money("year_amount"),
     _usage("year_usage"),
+    _usage("tier_1_limit"),
+    _usage("tier_2_limit"),
+    _usage("tier_1_remaining"),
     SensorEntityDescription(
         key="bill_count", translation_key="bill_count", icon="mdi:counter"
     ),
@@ -93,17 +97,20 @@ SENSORS = (
         device_class=SensorDeviceClass.WATER,
         native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
         state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_registry_enabled_default=False,
     ),
     SensorEntityDescription(
         key="reading_time",
         translation_key="reading_time",
         device_class=SensorDeviceClass.TIMESTAMP,
+        entity_registry_enabled_default=False,
     ),
-    _usage("daily_usage"),
+    _usage("daily_usage", enabled=False),
     SensorEntityDescription(
         key="reading_day",
         translation_key="reading_day",
         device_class=SensorDeviceClass.DATE,
+        entity_registry_enabled_default=False,
     ),
     *(
         SensorEntityDescription(
@@ -196,12 +203,12 @@ class WaterSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Expose only the corresponding curated lists, once per household."""
+        """Expose only curated history and the verified session age."""
         values = self.coordinator.data.get(self._household, {})
         if self.entity_description.key == "bill_period":
             return {"bills": values.get("bills", []), "tiers": values.get("tiers", [])}
         if self.entity_description.key == "latest_reading":
             return {"readings": values.get("readings", [])}
         if self.entity_description.key == "session_started":
-            return values.get("session_history") or None
+            return {"session_age_hours": values.get("session_age_hours")}
         return None

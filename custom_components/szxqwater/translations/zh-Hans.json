@@ -3,44 +3,71 @@
   "config": {
     "step": {
       "user": {
-        "title": "登录苏州高新区自来水网上营业厅",
-        "description": "请填写营业厅「其他方式登录」中锁形图标对应的用户名和密码。注册用户名可能与手机号不同。Home Assistant 会保存登录信息，每天查询所有已绑定的户号。",
+        "title": "短信登录苏州高新区自来水网上营业厅",
+        "description": "请输入网上营业厅绑定的手机号，提交后将发送一条验证码短信。Home Assistant 会保存手机号和登录会话，每天查询一次已绑定的所有户号。",
         "data": {
-          "username": "网上营业厅账号",
-          "password": "登录密码"
+          "phone": "手机号"
         }
       },
       "reauth_confirm": {
-        "title": "重新登录",
-        "description": "请输入「{name}」当前的网上营业厅密码，恢复每日更新。",
+        "title": "通过短信重新登录",
+        "description": "「{name}」的登录会话已失效或缺失。请输入该账号绑定的手机号，提交后将发送一条验证码短信。验证通过后恢复每日更新。",
         "data": {
-          "password": "登录密码"
+          "phone": "手机号"
         }
       },
       "reconfigure": {
-        "title": "更新已保存的密码",
-        "description": "请输入「{name}」当前的网上营业厅密码。如需使用其他账号，请另行添加集成。",
+        "title": "更新登录会话",
+        "description": "请输入「{name}」绑定的手机号，提交后将发送一条验证码短信。验证通过后，新会话将替换原有登录信息。",
         "data": {
-          "password": "登录密码"
+          "phone": "手机号"
+        }
+      },
+      "verify": {
+        "title": "验证手机号",
+        "description": "请输入尾号为 {suffix} 的手机收到的验证码。如需重发，请等待 60 秒，留空验证码，勾选「重新发送验证码」后提交。",
+        "data": {
+          "code": "短信验证码",
+          "password": "网上营业厅密码（可选）",
+          "resend": "重新发送验证码"
+        },
+        "data_description": {
+          "password": "填写后，Home Assistant 会用营业厅返回的注册用户名验证密码，在会话失效时尝试自动重新登录。用户名和可重复使用的登录凭据会保存在本地。该凭据与密码具有同等权限，请保护好配置和备份。不会保存明文密码或短信验证码。留空可关闭自动重新登录。"
+        }
+      },
+      "fallback": {
+        "title": "短信验证已通过",
+        "description": "无需再次获取验证码。您可以重新输入网上营业厅密码，或留空提交，仅保留此次短信登录的会话。",
+        "data": {
+          "password": "网上营业厅密码（可选）"
+        },
+        "data_description": {
+          "password": "填写后，Home Assistant 会用营业厅返回的注册用户名验证密码，在会话失效时尝试自动重新登录。用户名和可重复使用的登录凭据会保存在本地。该凭据与密码具有同等权限，请保护好配置和备份。不会保存明文密码或短信验证码。留空可关闭自动重新登录。"
         }
       }
     },
     "error": {
-      "invalid_auth": "登录失败。请在营业厅选择锁形图标，确认用户名和密码可用。",
-      "cannot_connect": "暂时无法从网上营业厅获取数据，请稍后重试。",
+      "invalid_phone": "请输入 11 位中国大陆手机号，无需填写国家或地区代码。",
+      "wrong_account": "请输入此配置项原先绑定的手机号。其他手机号请单独添加。",
+      "sms_cooldown": "同一手机号两次申请验证码需间隔至少 60 秒，请稍后再试。",
+      "sms_rejected": "营业厅未接受短信申请，请核对注册手机号后稍后再试。",
+      "invalid_auth": "请输入有效的短信验证码。若验证码已过期，请重新获取。",
+      "cannot_connect": "暂时无法连接网上营业厅，请稍后重试。",
       "no_household": "该账号未绑定用水户号。请先在网上营业厅绑定户号，再重试。",
-      "rate_limited": "营业厅提示查询过于频繁，请等待一天后再查询。"
+      "rate_limited": "营业厅已限制请求频率，请稍后重试。",
+      "invalid_password": "网上营业厅未接受该密码，请核对后重试。",
+      "no_username": "营业厅未返回注册用户名，无法启用自动重新登录。请留空密码并提交。"
     },
     "abort": {
-      "already_configured": "该账号已添加。如需更新密码，请在原配置项中选择「重新配置」。",
-      "already_in_progress": "该账号正在配置中。",
+      "already_configured": "该手机号已添加。如需重新登录，请在原配置项中选择「重新配置」。",
+      "already_in_progress": "该手机号正在配置中。",
       "reauth_successful": "已重新登录，恢复每日更新。",
-      "reconfigure_successful": "已更新保存在 Home Assistant 中的密码。"
+      "reconfigure_successful": "已保存新的登录会话。"
     }
   },
   "exceptions": {
     "invalid_auth": {
-      "message": "网上营业厅登录失败，请重新登录。"
+      "message": "网上营业厅登录会话已失效或缺失，请通过短信重新登录。"
     },
     "no_household": {
       "message": "未找到绑定的用水户号，请在网上营业厅检查绑定情况。"
@@ -99,6 +126,9 @@
       "reading_end": {
         "name": "本次抄码"
       },
+      "current_balance": {
+        "name": "本期余额"
+      },
       "previous_balance": {
         "name": "上期余额"
       },
@@ -113,6 +143,15 @@
       },
       "year_usage": {
         "name": "本年累计计费用水量"
+      },
+      "tier_1_limit": {
+        "name": "第一阶梯年度用水量上限"
+      },
+      "tier_2_limit": {
+        "name": "第二阶梯年度用水量上限"
+      },
+      "tier_1_remaining": {
+        "name": "本年第一阶梯剩余计费用水量"
       },
       "bill_count": {
         "name": "本年账单数"
@@ -140,11 +179,8 @@
       "session_started": {
         "name": "本次登录时间",
         "state_attributes": {
-          "previous_valid_hours": {
-            "name": "上次会话最后可用时长（小时）"
-          },
-          "previous_rejected_hours": {
-            "name": "上次会话被拒时长（小时）"
+          "session_age_hours": {
+            "name": "本次会话已验证时长（小时）"
           }
         }
       },
