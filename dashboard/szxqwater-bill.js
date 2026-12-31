@@ -16,19 +16,34 @@ section{min-width:0;background:var(--ha-card-background,var(--card-background-co
 .tabs{background:var(--soft);padding:4px;gap:0;border-radius:13px}.tabs button{padding:5px 12px;color:var(--muted);font-size:13px;border-radius:10px}.tabs button.on{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--accent);box-shadow:0 1px 6px #18374715;font-weight:600}
 .tabs button,.bar{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .caption{font-size:12px;color:var(--muted);margin-top:12px}
-.graph{height:178px;display:flex;align-items:stretch;gap:3px;position:relative;margin:6px 0 12px;background:repeating-linear-gradient(0deg,transparent 0 37px,var(--line) 37px 38px);background-position:0 -24px}
-.bar{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;font-size:12px;color:var(--muted);border-radius:8px;white-space:nowrap}
-
-.bar i{width:min(68%,34px);min-height:2px;background:color-mix(in srgb,#30bcae 42%,var(--card-background-color,#fff));display:block;border-radius:6px 6px 2px 2px}
+.graph{height:186px;margin:8px 0 0;overflow-x:auto;scrollbar-width:thin;--peer:#77818e;--edge:var(--ha-card-background,var(--card-background-color,#fff))}
+:host([dark]) .graph,:host([dark]) .legend{--peer:#c1c9d4}
+.plot{height:100%;display:flex;position:relative;isolation:isolate;--base:42px;--top:10px}
+.plot:before,.bar .axis,.trace{position:absolute;inset:var(--top) 0 var(--base);pointer-events:none}
+.plot:before{content:"";background:linear-gradient(to bottom,var(--line) 1px,transparent 1px) 0 0/100% 25%;box-shadow:0 1px var(--line)}
+.bar{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:1px;font-size:12px;color:var(--muted);border-radius:8px;white-space:nowrap}
+.bar .axis{display:flex;align-items:flex-end;justify-content:center}
+.bar i{width:min(61%,34px);background:color-mix(in srgb,#18b3a6 48%,var(--card-background-color,#fff));display:block;border-radius:6px 6px 0 0}
 .bar i[hidden]{display:none}.bar.on i{background:linear-gradient(#23cbb1,#078a9a)}.bar.on{font-weight:bold;color:var(--accent)}
+.number{color:var(--primary-text-color,#172e41);font-weight:550}.bar.on .number{color:var(--accent);font-weight:700}
+.bar:focus-visible{outline-offset:-2px}
+.trace{z-index:1;color:var(--peer)}
+.trace svg{display:block;width:100%;height:100%;overflow:visible}
+.trace path{stroke:currentColor;fill:none;stroke-width:2px;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.dot{position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:8px;height:8px;background:currentColor;border:1.25px solid var(--edge)}
+.dot.active{width:10px;height:10px;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 18%,transparent)}
+.legend{--peer:#77818e;display:flex;justify-content:center;align-items:center;gap:20px;padding:10px 0 14px;color:var(--muted);font-size:12px}
+.legend[hidden]{display:none}.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:#1baea4}
+.legend .prior:before{width:23px;height:8px;background:radial-gradient(circle at center,var(--peer) 3.5px,transparent 4px),linear-gradient(var(--peer),var(--peer)) center/100% 2px no-repeat}
 @media(hover:hover){.bar:hover{background:var(--soft)}}
 .delta{display:block;font-size:12px;font-weight:550;color:var(--muted)}.delta.up{color:#ad5708}:host([dark]) .delta.up{color:#ffc17e}.delta.down{color:var(--accent)}.compare{margin-top:5px;border-top:1px solid var(--line);padding-top:5px;color:var(--muted);font-size:12px}
-.caption+.graph{overflow-x:auto;scrollbar-width:thin}.bar{min-width:37px}.number{font-size:12px}.graph{gap:5px}
+
 .detail{background:var(--soft);border-radius:13px;padding:11px 14px;line-height:1.7;font-size:13px}.detail b{font-size:15px}.ledger{display:flex;flex-direction:column}.ledger h2{padding-bottom:10px}
 .line{border-bottom:1px solid var(--line);padding:12px 0;flex:1}.line:last-child{border:0;padding-bottom:0}.line span{color:var(--muted)}.line b{font-weight:600}
 footer{padding:16px 2px 0;font-size:12px;flex-wrap:wrap}.link{color:var(--accent);text-decoration:none;font-size:13px;font-weight:600}.sync{display:flex;gap:7px;align-items:center}.sync:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#19b699}
-@container(max-width:805px){.grid{grid-template-columns:1fr;gap:12px}main{padding:12px 12px 30px;max-width:630px}section{padding:20px}.big{font-size:47px}header{margin-bottom:14px}h1{font-size:19px}.numbers{margin:12px 0}.heroBottom{margin-top:16px}.graph{height:165px}.detail{padding:10px}.numbers .val{font-size:26px}}
-@container(max-width:460px){section{padding:16px;border-radius:18px}.hero .val{font-size:18px}.val .unit{font-size:11px}.sub,small{font-size:12px}h2{font-size:15px}.tabs button{font-size:12px;padding:5px 9px}.graph{gap:1px}.bar{font-size:10px}.delta{font-size:11px}.number{font-size:10px}.detail .row{gap:4px;flex-wrap:wrap}.sync{font-size:11px}.sync:before{display:none}.mark{width:38px;height:38px}.brand{gap:8px}.badge{font-size:12px}.heroBottom{grid-template-columns:1fr 1.08fr .9fr}.line{padding:10px 0}}
+@container(max-width:805px){.grid{grid-template-columns:1fr;gap:12px}main{padding:12px 12px 30px;max-width:630px}section{padding:20px}.big{font-size:47px}header{margin-bottom:14px}h1{font-size:19px}.numbers{margin:12px 0}.heroBottom{margin-top:16px}.graph{height:178px}.detail{padding:10px}.numbers .val{font-size:26px}}
+@container(max-width:460px){section{padding:16px;border-radius:18px}.hero .val{font-size:18px}.val .unit{font-size:11px}.sub,small{font-size:12px}h2{font-size:15px}.tabs button{font-size:12px;padding:5px 9px}.bar{font-size:11px}.delta{font-size:11px}.number{font-size:11px}.detail .row{gap:4px;flex-wrap:wrap}.sync{font-size:11px}.sync:before{display:none}.mark{width:38px;height:38px}.brand{gap:8px}.badge{font-size:12px}.heroBottom{grid-template-columns:1fr 1.08fr .9fr}.line{padding:10px 0}}
 @container(max-width:365px){.bar{font-size:11px}.number{font-size:11px}.tabs button{padding:6px 7px}.numbers .delta{font-size:10px}.caption{font-size:11px}}
 `;
 
@@ -77,6 +92,26 @@ function billData(attributes){
     current.push(b);
   }
   return {current,all};
+}
+// Work in plot percentages. Missing values break the line, including at year boundaries.
+function trendSeries(periods,all,mode){
+  const current=periods.map(p=>numeric(all.get(p)?.[mode]));
+  const peers=periods.map(p=>numeric(all.get(prior(p))?.[mode]));
+  const max=Math.max(1,...current,...peers);
+  const y=value=>100-100*Math.max(0,value)/max;
+  const dots=[];
+  let path='',prev;
+  peers.forEach((value,i)=>{
+    if(value==null){prev=null;return}
+    const point={x:100*(i+0.5)/periods.length,y:y(value),period:periods[i]};
+    if(prev){
+      const middle=(point.x+prev.x)/2;
+      path+=`C${middle} ${prev.y} ${middle} ${point.y} ${point.x} ${point.y}`;
+    }else path+=`M${point.x} ${point.y}`;
+    dots.push(point);
+    prev=point;
+  });
+  return {peers,max,dots,path};
 }
 function yoy(current,previous,mode){
   if(numeric(current)==null||numeric(previous)==null)return '';
@@ -137,23 +172,31 @@ class SuzhouBill extends HTMLElement {
     if(!graph)return;
     const items=this.periods.map(p=>this.all.get(p));
     const pick=items.find(b=>b && b.period===this.selected)||items.at(-1);
-    const max=Math.max(1,...items.map(b=>numeric(b?.[mode])||0));
+    const {peers,max,dots,path}=trendSeries(this.periods,this.all,mode);
     for(const button of root.querySelectorAll('[data-mode]')){
       const on=button.dataset.mode===mode;
       button.classList.toggle('on',on);
       button.setAttribute('aria-pressed',String(on));
     }
     root.querySelector('.units').textContent=mode==='usage'?'用水量 · m³':'水费 · 元';
-    graph.querySelectorAll('button').forEach(button=>{
+    graph.querySelectorAll('button').forEach((button,index)=>{
       const b=this.all.get(button.dataset.period);
       const n=numeric(b[mode]), on=b===pick;
       button.classList.toggle('on',on);
       button.setAttribute('aria-pressed',String(on));
       button.querySelector('.number').textContent=mode==='usage'?vol(n):fmt(n);
       const fill=button.querySelector('i');
-      fill.style.height=(Math.max(0,n/max)*66)+'%';
+      const title=month(b.period)+' · '+vol(b.usage)+' m³ / '+fmt(b.amount)+' 元';
+      const comparison=peers[index]==null?'':' · 去年同期 '+(mode==='usage'?vol(peers[index])+' m³':fmt(peers[index])+' 元');
+      button.title=title+comparison;
+      button.setAttribute('aria-label',button.title);
+      fill.style.height=(Math.max(0,n/max)*100)+'%';
       fill.hidden=n==null;
     });
+    const trace=graph.querySelector('.trace');
+    trace.innerHTML=dots.length?`<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${path}"/></svg>${dots.map(d=>
+      `<span class="dot${d.period===pick?.period?' active':''}" style="left:${d.x}%;top:${d.y}%"></span>`).join('')}`:'';
+    root.querySelector('.legend').hidden=!dots.length;
     let html='暂无已出账记录';
     if(pick){
       const peer=this.all.get(prior(pick.period));
@@ -188,7 +231,7 @@ class SuzhouBill extends HTMLElement {
     const graph=this.periods.map(p=>{
       const b=all.get(p), label=Number(p.slice(-2))+'月';
       const title=`${month(p)} · ${vol(b.usage)} m³ / ${fmt(b.amount)} 元`;
-      return `<button type="button" class="bar" data-period="${p}" aria-label="${title}" title="${title}"><span class="number"></span><i></i><span>${label}</span></button>`;
+      return `<button type="button" class="bar" data-period="${p}" aria-label="${title}" title="${title}"><span class="axis"><i></i></span><span class="number"></span><span>${label}</span></button>`;
     }).join('');
     const range=bill?this.periods[0].replace('-','.')+' – '+bill.period.replace('-','.'):'';
     const indices=this.periods.map(p=>Number(p.slice(0,4))*12+Number(p.slice(-2)));
@@ -223,7 +266,8 @@ class SuzhouBill extends HTMLElement {
         <section>
           <div class="row"><h2>账期趋势</h2><div class="tabs">${[['usage','用水量'],['amount','水费']].map(([id,title])=>`<button type="button" class="${mode===id?'on':''}" data-mode="${id}" aria-pressed="${mode===id}">${title}</button>`).join('')}</div></div>
           <div class="row caption"><span>${caption}</span><span class="units"></span></div>
-          <div class="graph">${graph}</div>
+          <div class="graph"><div class="plot" style="min-width:${this.periods.length*42}px">${graph}<div class="trace" aria-hidden="true"></div></div></div>
+          <div class="legend" hidden><span>当期账单</span><span class="prior">去年同期</span></div>
           <div class="detail" aria-live="polite"></div>
         </section>
         <section class="ledger">

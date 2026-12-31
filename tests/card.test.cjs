@@ -5,8 +5,8 @@ const {join} = require('node:path');
 const {test} = require('node:test');
 const {runInNewContext} = require('node:vm');
 const script = readFileSync(join(__dirname, '../dashboard/szxqwater-bill.js'), 'utf8');
-const {billData, billedPeriods, monthsTo, yoy, annualComparison} = runInNewContext(
-  script+'\n;({billData, billedPeriods, monthsTo, yoy, annualComparison})',
+const {billData, billedPeriods, trendSeries, monthsTo, yoy, annualComparison} = runInNewContext(
+  script+'\n;({billData, billedPeriods, trendSeries, monthsTo, yoy, annualComparison})',
   {HTMLElement:class {}, customElements:{get:()=>true}}
 );
 
@@ -50,4 +50,18 @@ test('cumulative change requires comparable months and a matching current total'
   assert.equal(compare(12),'');
   all.set('2025-03',{usage:2});
   assert.equal(compare(10),'');
+});
+
+test('the prior-year trace shares the scale and breaks at missing values',()=>{
+  const periods=['2025-12','2026-02','2026-04','2026-06'];
+  const all=new Map([
+    ['2025-12',{usage:12}],['2026-02',{usage:15}],
+    ['2024-12',{usage:20}],['2025-02',{usage:10}],['2025-06',{usage:0}]
+  ]);
+  const result=trendSeries(periods,all,'usage');
+  assert.equal(result.max,20);
+  assert.deepEqual([...result.dots.map(p=>[p.x,p.y])].map(p=>[...p]),[[12.5,0],[37.5,50],[87.5,100]]);
+  assert.equal(result.path.match(/M/g).length,2);
+  assert.equal(result.path.match(/C/g).length,1);
+  assert.equal(trendSeries(periods,all,'amount').dots.length,0);
 });

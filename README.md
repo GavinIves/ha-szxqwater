@@ -183,6 +183,7 @@ https://github.com/GavinIves/ha-szxqwater
 ## 账期趋势与同比
 
 - 横轴只显示最近 12 个月的实际出账月份。每两个月出一次账单的户号，全年显示 6 根柱子。每根柱子代表该期完整用水量和水费，按出账月份标注。
+- 青绿色柱子显示当期账单，灰色折线和圆点显示去年相同月份的账单，二者使用同一刻度。去年某期缺少对应数据时，折线在该期断开。没有任何可比数据时，整条折线及图例隐藏。
 - 点击柱子查看该期账单，切换「用水量」和「水费」时保留所选月份和页面位置。明细按同户号、同月份对比上年账单，显示增减量及百分比。上年为零时只显示差值。没有对应数据时隐藏同比。
 - 「本年累计」对比截至最新出账月份的去年同期。只有两个年份的已出账月份能一一对应时才展示累计同比。水量和费用分别判断。
 - 集成读取本户的 HA 长期统计和营业厅账单，按需在正常刷新时补查最新账期的上一自然年。例如最新为 2026 年 12 月时，查 2025 年 1 至 12 月。每个户号每个目标年只尝试一次，失败、限流和空结果均不反复查询。补查只使用已有登录会话，不发短信，不自动重登。
@@ -192,7 +193,7 @@ https://github.com/GavinIves/ha-szxqwater
 
 [互动水费卡片](dashboard/szxqwater-bill.js)随仓库单独提供。它仅在浏览器中使用 HA 的当前状态，支持明暗主题、手机布局、切换水量和费用、选择历史账期。集成升级不会改写现有仪表盘。已有用户请同步更新卡片脚本和资源地址中的版本号，然后重新加载 HA 页面。
 
-将脚本存为 `/config/www/szxqwater/szxqwater-bill.js`，在仪表盘资源中注册 JavaScript 模块 `/local/szxqwater/szxqwater-bill.js?v=0.5.0-2`。卡片类型为 `custom:szxqwater-bill`，建议放在单卡面板视图。配置项 `entities` 是传感器键到本户实体 ID 的映射。键名参见 [中文翻译](custom_components/szxqwater/translations/zh-Hans.json) 中的 `entity.sensor`，例如 `bill_period` 对应「最新账单月份」。请使用本机注册的完整实体 ID。
+将脚本存为 `/config/www/szxqwater/szxqwater-bill.js`，在仪表盘资源中注册 JavaScript 模块 `/local/szxqwater/szxqwater-bill.js?v=0.5.0-3`。卡片类型为 `custom:szxqwater-bill`，建议放在单卡面板视图。配置项 `entities` 是传感器键到本户实体 ID 的映射。键名参见 [中文翻译](custom_components/szxqwater/translations/zh-Hans.json) 中的 `entity.sensor`，例如 `bill_period` 对应「最新账单月份」。请使用本机注册的完整实体 ID。
 
 ## 开发与离线验证
 
