@@ -6,6 +6,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import re
 import secrets
 import time
@@ -13,9 +14,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import aiohttp
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
-from . import parse
+from . import history, parse
 
+_LOGGER = logging.getLogger(__name__)
 _API = "https://www.szxqwater.com/mxapi/InApi_SZ/api/"
 _SMS = "wangting/UserInfo/FaSongYZM"
 _LOGIN = "wangting/UserInfo/Login"
@@ -156,6 +160,7 @@ class WaterClient:
         self._lock = asyncio.Lock()
         self._validated: list[str] | None = None
         self._validated_until = 0.0
+        self._backfill_customers: dict[str, str] = {}
         self._username = username if isinstance(username, str) else None
         self._login_digest = login_digest if isinstance(login_digest, str) else None
         self._renewed = False
@@ -345,6 +350,8 @@ class WaterClient:
         async with self._lock:
             today = datetime.now(parse.CHINA).date()
             self._renewed = False
+            self._backfill_customers = {}
+            customers = {}
             result = {}
             validated, self._validated = self._validated, None
             if time.monotonic() >= self._validated_until:
@@ -352,6 +359,7 @@ class WaterClient:
             for customer in validated or await self._households():
                 key = hashlib.sha256(f"{self._phone}\0{customer}".encode()).hexdigest()
                 result[key] = await self._household(customer, today)
+                customers[key] = customer
             for household in result.values():
                 household.update(
                     session_started=self._started,
@@ -363,4 +371,50 @@ class WaterClient:
                     if self._started
                     else None,
                 )
+            self._backfill_customers = customers
             return result
+
+    async def _comparison_year(self, customer: str, year: int) -> list[parse.Record]:
+        """Read one billing year with the current session, without a login retry."""
+        data = await self._request(
+            _BILLS,
+            params={
+                "UserNo": customer,
+                "starTime": f"{year}01",
+                "endTime": f"{year}12",
+            },
+        )
+        if not isinstance(data, dict) or data.get("ReturnCode") in (
+            False,
+            0,
+            "0",
+            "false",
+        ):
+            raise WaterError
+        return parse.bills(data, date(year, 12, 31))["bills"]
+
+    async def async_backfill(
+        self, hass: HomeAssistant, entry_id: str, snapshot: dict[str, parse.Record]
+    ) -> None:
+        """Enrich comparisons only after a successful normal poll."""
+        customers, self._backfill_customers = self._backfill_customers, {}
+        if not customers or not self._token:
+            return
+        try:
+            await history.async_complete(
+                hass, entry_id, snapshot, customers, self._comparison_year
+            )
+        except (
+            WaterError,
+            aiohttp.ClientError,
+            HomeAssistantError,
+            OSError,
+            ValueError,
+            TypeError,
+            ArithmeticError,
+            RecursionError,
+        ) as err:
+            # No other history requests this cycle. Keep the regular bills usable.
+            _LOGGER.warning(
+                "Water comparison backfill stopped (%s)", type(err).__name__
+            )

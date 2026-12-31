@@ -1,6 +1,7 @@
 """Import sparse, monthly bill totals for the Home Assistant Energy dashboard."""
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -22,7 +23,7 @@ from homeassistant.util.unit_conversion import VolumeConverter
 from sqlalchemy.exc import SQLAlchemyError
 
 from .const import DOMAIN
-from .parse import CHINA, Record
+from .parse import CHINA, Record, number, period
 
 _LOGGER = logging.getLogger(__name__)
 _SERIES = (
@@ -90,19 +91,64 @@ def _changes(
     return changes
 
 
+def _comparison_bills(
+    prefix: str, history: dict[str, list[StatisticsRow]], bills: list[Record]
+) -> list[Record]:
+    """Pair raw monthly states for one household, excluding hourly anchors."""
+    months: dict[str, Record] = {}
+    for kind, field, *_ in _SERIES:
+        for row in history.get(f"{prefix}_{kind}", []):
+            try:
+                start = datetime.fromtimestamp(row["start"], CHINA)
+            except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                continue
+            # The zero anchor may be one hour before a month starts. A zero
+            # at midnight on the first day itself is a legitimate monthly bill.
+            if start.day != 1 or start.time() != datetime.min.time():
+                continue
+            value = number(row.get("state"))
+            if value is None:
+                continue
+            month = start.strftime("%Y-%m")
+            bill = months.setdefault(
+                month, {"period": month, "usage": None, "amount": None}
+            )
+            bill[field] = value
+
+    if not months:
+        return []
+    # This month's source data may be newer than the last Recorder write.
+    latest = max(months)
+    for bill in bills:
+        latest = max(latest, period(bill.get("period")) or "")
+    first_year = int(latest[:4]) - 2
+    return [
+        months[month]
+        for month in sorted(months, reverse=True)
+        if int(month[:4]) >= first_year
+    ]
+
+
 async def async_import_bills(hass: HomeAssistant, snapshot: dict[str, Record]) -> None:
     """Import only this integration's water and cost series when Recorder is on."""
-    if "recorder" not in hass.config.components:
+    for household in snapshot.values():
+        household["comparison_bills"] = []
+    if not snapshot or "recorder" not in hass.config.components:
         return
     now = datetime.now(UTC)
     pending: dict[str, tuple[StatisticMetaData, dict[datetime, Decimal]]] = {}
+    prefixes = {key: f"{DOMAIN}:{key[:16]}" for key in snapshot}
+    counts = Counter(prefixes.values())
+    requested: set[str] = set()
     for key, household in snapshot.items():
         # The client supplies a login-scoped digest and an already masked label.
         suffix = household["label"].rsplit(" ", 1)[-1]
         for kind, field, name, unit, unit_class in _SERIES:
+            # Prior usage or cost can exist even if the portal omitted it today.
+            stat_id = f"{prefixes[key]}_{kind}"
+            requested.add(stat_id)
             if not (monthly := _monthly(household["bills"], field, now)):
                 continue
-            stat_id = f"{DOMAIN}:{key[:16]}_{kind}"
             pending[stat_id] = (
                 StatisticMetaData(
                     statistic_id=stat_id,
@@ -115,9 +161,6 @@ async def async_import_bills(hass: HomeAssistant, snapshot: dict[str, Record]) -
                 ),
                 monthly,
             )
-    if not pending:
-        return
-
     try:
         # Each series holds about 12 rows per year. Read only these IDs, in one
         # Recorder executor job, to keep corrections independent of query windows.
@@ -126,11 +169,19 @@ async def async_import_bills(hass: HomeAssistant, snapshot: dict[str, Record]) -
             hass,
             datetime(1970, 1, 1, tzinfo=UTC),
             None,
-            set(pending),
+            requested,
             "hour",
             None,
             {"state", "sum"},
         )
+        for key, household in snapshot.items():
+            prefix = prefixes[key]
+            if counts[prefix] == 1:
+                household["comparison_bills"] = _comparison_bills(
+                    prefix, history, household["bills"]
+                )
+        # Keep comparison data read-only. The write set was built exclusively
+        # from portal bills before any historical states were loaded.
         for stat_id, (metadata, monthly) in pending.items():
             if changes := _changes(monthly, history.get(stat_id, [])):
                 async_add_external_statistics(hass, metadata, changes)
@@ -140,6 +191,9 @@ async def async_import_bills(hass: HomeAssistant, snapshot: dict[str, Record]) -
         SQLAlchemyError,
         OSError,
         ValueError,
+        KeyError,
+        TypeError,
+        ArithmeticError,
     ) as err:
         # Recorder downtime must not invalidate a successful portal poll.
         _LOGGER.warning(

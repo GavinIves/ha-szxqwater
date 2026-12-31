@@ -14,15 +14,22 @@ section{min-width:0;background:var(--ha-card-background,var(--card-background-co
 .numbers{grid-template-columns:1fr 1fr;margin:20px 0}.numbers .val{font-size:29px;margin-top:2px}.progress{height:12px;border-radius:12px;background:var(--soft);overflow:hidden;margin:12px 0 10px}.fill{height:100%;border-radius:12px;background:linear-gradient(90deg,#0a889c,#32cfaf)}
 .accent{color:var(--accent);font-weight:600}.meter{border-top:1px solid var(--line);padding-top:17px}
 .tabs{background:var(--soft);padding:4px;gap:0;border-radius:13px}.tabs button{padding:5px 12px;color:var(--muted);font-size:13px;border-radius:10px}.tabs button.on{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--accent);box-shadow:0 1px 6px #18374715;font-weight:600}
-.graph{height:184px;display:flex;align-items:stretch;gap:6px;position:relative;margin:24px 0 18px;overflow-x:auto;scrollbar-width:thin;background:repeating-linear-gradient(0deg,transparent 0 37px,var(--line) 37px 38px);background-position:0 -31px}
-.bar{flex:1;min-width:39px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;font-size:12px;color:var(--muted);border-radius:8px}
-.bar i{width:min(55%,42px);min-height:2px;background:color-mix(in srgb,#30bcae 32%,var(--card-background-color,#fff));display:block;border-radius:8px 8px 2px 2px}
-.bar.on i,.bar:hover i{background:linear-gradient(#23cbb1,#078a9a)}.bar.on{font-weight:bold;color:var(--accent)}.bar:hover{background:var(--soft)}
+.tabs button,.bar{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.caption{font-size:12px;color:var(--muted);margin-top:12px}
+.graph{height:178px;display:flex;align-items:stretch;gap:3px;position:relative;margin:6px 0 12px;background:repeating-linear-gradient(0deg,transparent 0 37px,var(--line) 37px 38px);background-position:0 -24px}
+.bar,.gap{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;font-size:12px;color:var(--muted);border-radius:8px;white-space:nowrap}
+.gap span{opacity:.8}
+.bar i{width:min(68%,34px);min-height:2px;background:color-mix(in srgb,#30bcae 42%,var(--card-background-color,#fff));display:block;border-radius:6px 6px 2px 2px}
+.bar i[hidden]{display:none}.bar.on i{background:linear-gradient(#23cbb1,#078a9a)}.bar.on{font-weight:bold;color:var(--accent)}
+@media(hover:hover){.bar:hover{background:var(--soft)}}
+.delta{display:block;font-size:12px;font-weight:550;color:var(--muted)}.delta.up{color:#ad5708}:host([dark]) .delta.up{color:#ffc17e}.delta.down{color:var(--accent)}.compare{margin-top:5px;border-top:1px solid var(--line);padding-top:5px;color:var(--muted);font-size:12px}
+.note{font-size:12px;margin:0 0 10px;color:var(--muted)}.caption+.graph{overflow:visible}
 .detail{background:var(--soft);border-radius:13px;padding:11px 14px;line-height:1.7;font-size:13px}.detail b{font-size:15px}.ledger{display:flex;flex-direction:column}.ledger h2{padding-bottom:10px}
 .line{border-bottom:1px solid var(--line);padding:12px 0;flex:1}.line:last-child{border:0;padding-bottom:0}.line span{color:var(--muted)}.line b{font-weight:600}
 footer{padding:16px 2px 0;font-size:12px;flex-wrap:wrap}.link{color:var(--accent);text-decoration:none;font-size:13px;font-weight:600}.sync{display:flex;gap:7px;align-items:center}.sync:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#19b699}
 @container(max-width:805px){.grid{grid-template-columns:1fr;gap:12px}main{padding:12px 12px 30px;max-width:630px}section{padding:20px}.big{font-size:47px}header{margin-bottom:14px}h1{font-size:19px}.numbers{margin:12px 0}.heroBottom{margin-top:16px}.graph{height:165px}.detail{padding:10px}.numbers .val{font-size:26px}}
-@container(max-width:460px){section{padding:16px;border-radius:18px}.hero .val{font-size:18px}.val .unit{font-size:11px}.sub,small{font-size:12px}h2{font-size:15px}.tabs button{font-size:12px;padding:5px 9px}.graph{gap:3px}.bar{font-size:11px}.detail .row{gap:4px;flex-wrap:wrap}.sync{font-size:11px}.sync:before{display:none}.mark{width:38px;height:38px}.brand{gap:8px}.badge{font-size:12px}.heroBottom{grid-template-columns:1fr 1.08fr .9fr}.line{padding:10px 0}}
+@container(max-width:460px){section{padding:16px;border-radius:18px}.hero .val{font-size:18px}.val .unit{font-size:11px}.sub,small{font-size:12px}h2{font-size:15px}.tabs button{font-size:12px;padding:5px 9px}.graph{gap:1px}.bar,.gap{font-size:10px}.delta{font-size:11px}.number{font-size:10px}.detail .row{gap:4px;flex-wrap:wrap}.sync{font-size:11px}.sync:before{display:none}.mark{width:38px;height:38px}.brand{gap:8px}.badge{font-size:12px}.heroBottom{grid-template-columns:1fr 1.08fr .9fr}.line{padding:10px 0}}
+@container(max-width:365px){.bar,.gap{font-size:9px}.number{font-size:9px}.tabs button{padding:6px 7px}.note{font-size:11px}.numbers .delta{font-size:10px}.caption{font-size:11px}}
 `;
 
 const waves = `<svg class="waves" viewBox="0 0 600 280" preserveAspectRatio="none" aria-hidden="true">
@@ -36,8 +43,57 @@ const fmt = (x,n=2) => numeric(x)==null ? '—' : (+x).toFixed(n);
 const vol = x => numeric(x)==null ? '—' : String(+Number(x).toFixed(3));
 const month = x => /^\d{4}-\d{2}$/.test(x) ? x.slice(0,4)+' 年 '+Number(x.slice(5))+' 月' : '暂无账单';
 const day = x => /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : '—';
-const item = (label,num,unit) => `<div><small>${label}</small><span class="val">${num}<span class="unit">${unit}</span></span></div>`;
+const item = (label,num,unit,extra='') => `<div><small>${label}</small><span class="val">${num}<span class="unit">${unit}</span></span>${extra}</div>`;
 const row = (label,text) => `<div class="row line"><span>${label}</span><b>${text}</b></div>`;
+// Group multiple bills for one month before comparing. An absent reading is unknown.
+const validPeriod = x => typeof x==="string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(x);
+const sum = values => !values.length||values.some(x=>numeric(x)==null) ? null :
+  Number(values.reduce((n,x)=>n+Number(x),0).toFixed(6));
+const prior = period => (Number(period.slice(0,4))-1)+period.slice(4);
+const monthsTo = period => {
+  const end=Number(period.slice(0,4))*12+Number(period.slice(5))-1;
+  return Array.from({length:12},(_,i)=>{
+    const index=end-11+i;
+    return Math.floor(index/12)+'-'+String(index%12+1).padStart(2,'0');
+  });
+};
+function billData(attributes){
+  const all=new Map(), groups=new Map();
+  for(const b of attributes?.comparison_bills||[]){
+    if(validPeriod(b?.period)) all.set(b.period,{period:b.period,amount:numeric(b.amount),usage:numeric(b.usage)});
+  }
+  for(const b of attributes?.bills||[]){
+    if(!validPeriod(b?.period))continue;
+    if(!groups.has(b.period))groups.set(b.period,[]);
+    groups.get(b.period).push(b);
+  }
+  const current=[];
+  for(const period of [...groups.keys()].sort()){
+    const rows=groups.get(period);
+    const b=rows.length===1?{...rows[0]}:{period,count:rows.length};
+    for(const key of ['usage','amount']) b[key]=sum(rows.map(x=>x[key]));
+    all.set(period,b);
+    current.push(b);
+  }
+  return {current,all};
+}
+function yoy(current,previous,mode){
+  if(numeric(current)==null||numeric(previous)==null)return '';
+  const delta=Number((current-previous).toFixed(mode==='amount'?2:3));
+  if(!delta)return '<span class="delta">同比持平</span>';
+  const difference=mode==='amount'?fmt(Math.abs(delta))+' 元':vol(Math.abs(delta))+' m³';
+  const percent=previous>0?' · '+fmt(Math.abs(delta)*100/previous,1)+'%':'';
+  return `<span class="delta ${delta>0?'up':'down'}">同比 ${delta>0?'↑':'↓'} ${difference}${percent}</span>`;
+}
+function annualComparison(year,current,all,key,total){
+  const rows=current.filter(b=>b.period.startsWith(year+'-'));
+  if(!rows.length||sum(rows.map(b=>b[key]))!==total)return '';
+  // Only compare matching billed months up to the most recent current period.
+  const expected=rows.map(b=>prior(b.period));
+  const observed=[...all.keys()].filter(p=>p.startsWith((year-1)+'-')&&p<=expected.at(-1));
+  if(observed.length!==expected.length||expected.some(p=>!all.has(p)))return '';
+  return yoy(total,sum(expected.map(p=>all.get(p)[key])),key);
+}
 class SuzhouBill extends HTMLElement {
   constructor(){
     super();
@@ -52,15 +108,14 @@ class SuzhouBill extends HTMLElement {
         this.dispatchEvent(new CustomEvent("hass-more-info",{bubbles:true,composed:true,detail:{entityId:this.ids[button.dataset.more]}}));
         return;
       } else return;
-      const old=this.shadowRoot.querySelector(".graph").scrollLeft;
-      this.draw();
-      this.shadowRoot.querySelector(".graph").scrollLeft=old;
-      const target=button.dataset.mode?".tabs .on":".graph .on";
-      this.shadowRoot.querySelector(target)?.focus({preventScroll:true});
+      // Keep HA's scroll anchor and the active control mounted on touch and keyboard.
+      e.stopPropagation();
+      this.updateTrend();
     });
   }
   setConfig(c){
     if(!c.entities?.bill_period) throw new Error('请指定账单实体');
+    if(this.ids?.bill_period!==c.entities.bill_period)this.selected=null;
     this.ids=c.entities;
     this.previous=null;
     if(this.lastHass)this.hass=this.lastHass;
@@ -73,18 +128,52 @@ class SuzhouBill extends HTMLElement {
     const states=Object.fromEntries(Object.entries(this.ids).map(([k,id])=>[k,h.states[id]]));
     if(this.previous && Object.keys(states).every(k=>this.previous[k]===states[k]))return;
     this.previous=states;
-    this.selected=null;
     this.draw();
-    const graph=this.shadowRoot.querySelector(".graph");
-    if(graph)graph.scrollLeft=graph.scrollWidth;
+  }
+  updateTrend(){
+    const root=this.shadowRoot, mode=this.mode;
+    const graph=root.querySelector('.graph');
+    if(!graph)return;
+    const items=this.periods.map(p=>this.all.get(p));
+    const pick=items.find(b=>b && b.period===this.selected)||items.at(-1);
+    const max=Math.max(1,...items.map(b=>numeric(b?.[mode])||0));
+    for(const button of root.querySelectorAll('[data-mode]')){
+      const on=button.dataset.mode===mode;
+      button.classList.toggle('on',on);
+      button.setAttribute('aria-pressed',String(on));
+    }
+    root.querySelector('.units').textContent=mode==='usage'?'用水量 · m³':'水费 · 元';
+    graph.querySelectorAll('button').forEach(button=>{
+      const b=this.all.get(button.dataset.period);
+      const n=numeric(b[mode]), on=b===pick;
+      button.classList.toggle('on',on);
+      button.setAttribute('aria-pressed',String(on));
+      button.querySelector('.number').textContent=mode==='usage'?vol(n):fmt(n);
+      const fill=button.querySelector('i');
+      fill.style.height=(Math.max(0,n/max)*66)+'%';
+      fill.hidden=n==null;
+    });
+    let html='暂无已出账记录';
+    if(pick){
+      const peer=this.all.get(prior(pick.period));
+      const diff=yoy(pick[mode],peer?.[mode],mode);
+      const meter=pick.date?`<span>${day(pick.date)} 抄表</span><span>${vol(pick.reading_start)} → ${vol(pick.reading_end)} m³</span>`
+        :pick.count?`共 ${pick.count} 张账单`:'历史账单合计';
+      html=`<div class="row"><b>${month(pick.period)}</b><b class="accent">${vol(pick.usage)} m³　¥ ${fmt(pick.amount)}</b></div>
+            <div class="row sub">${meter}</div>`;
+      if(diff){
+        const old=mode==='usage'?vol(peer.usage)+' m³':fmt(peer.amount)+' 元';
+        html+=`<div class="row compare"><span>去年同期 ${old}</span>${diff}</div>`;
+      }
+    }
+    root.querySelector('.detail').innerHTML=html;
   }
   draw(){
     const state=k=>this.previous[k]?.state;
     const value=k=>numeric(state(k));
-    const bills=(this.previous.bill_period?.attributes?.bills||[])
-      .filter(b=>/^\d{4}-\d{2}$/.test(b?.period)).slice(0,16).reverse();
+    const {current:bills,all}=billData(this.previous.bill_period?.attributes);
+    this.all=all;
     const bill=bills.at(-1);
-    const pick=bills.find(b=>b.period===this.selected)||bill;
     const now=new Date(state('last_update'));
     const time=Number.isFinite(now.getTime())?new Intl.DateTimeFormat("zh-CN",{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'}).format(now):'—';
     const due=value("net_due"), usage=value("year_usage"), limit=value("tier_1_limit");
@@ -93,20 +182,24 @@ class SuzhouBill extends HTMLElement {
     const diff=prev!=null && current!=null ? Number((current-prev).toFixed(2)):null;
     const comparison=diff==null?'暂无上期对比':!diff?'与上期持平':`比上期${diff>0?'多':'少'} ${fmt(Math.abs(diff))} 元`;
     const mode=this.mode;
-    const max=Math.max(1,...bills.map(b=>numeric(b[mode])||0));
-    const graph=bills.map(b=>{
-      const amount=numeric(b[mode]);
-      const m=Number(b.period.slice(-2));
-      const label=b.period.slice(0,4)===bill.period.slice(0,4)?m+'月':b.period.slice(2,4)+'/'+m;
-      return `<button class="bar ${b===pick?'on':''}" data-period="${b.period}" aria-pressed="${b===pick}" title="${month(b.period)} · ${vol(b.usage)} m³ / ${fmt(b.amount)} 元"><span>${mode==="usage"?vol(amount):fmt(amount)}</span><i style="height:${Math.max(0,amount/max*67)}%"></i><span>${label}</span></button>`;
+    this.periods=bill?monthsTo(bill.period):[];
+    if(!this.periods.includes(this.selected)||!all.has(this.selected))this.selected=null;
+    const graph=this.periods.map(p=>{
+      const b=all.get(p), label=Number(p.slice(-2))+'月';
+      if(!b)return `<div class="gap" title="${month(p)} · 无单独账单"><span>${label}</span></div>`;
+      const title=`${month(p)} · ${vol(b.usage)} m³ / ${fmt(b.amount)} 元`;
+      return `<button type="button" class="bar" data-period="${p}" aria-label="${title}" title="${title}"><span class="number"></span><i></i><span>${label}</span></button>`;
     }).join('');
+    const range=bill?this.periods[0].replace('-','.')+' – '+bill.period.replace('-','.'):'';
+    const year=Number.isFinite(now.getTime())?new Intl.DateTimeFormat('en',{year:'numeric',timeZone:'Asia/Shanghai'}).format(now):null;
+    const yearItem=(label,shown,unit,key,total)=>item(label,shown,unit,annualComparison(year,bills,all,key,total));
     const status=state("payment_status");
     const unavailable=state('bill_period')==='unavailable'||!this.previous.bill_period;
     const badge=status==='settled'?'已销账':status==='unpaid'?'待销账':'状态未知';
     const tierText=ratio==null?'额度未知':ratio<100?'第一阶梯':usage<=value("tier_2_limit")?'第二阶梯':'第三阶梯';
     this.shadowRoot.innerHTML=`<style>${css}</style>
       <main>
-      <header><div class="brand"><div class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2C9 6 4.5 10 4.5 14a7.5 7.5 0 0 0 15 0C19.5 10 15 6 12 2Z"/><path d="M5 14Q8 12 12 14T19 14"/></svg></div><div><h1>水费账单</h1><div class="sub">苏州高新区自来水</div></div></div><button class="sync sub" data-more="last_update">${unavailable?'同步异常':time+' 更新'}</button></header>
+      <header><div class="brand"><div class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2C9 6 4.5 10 4.5 14a7.5 7.5 0 0 0 15 0C19.5 10 15 6 12 2Z"/><path d="M5 14Q8 12 12 14T19 14"/></svg></div><div><h1>水费账单</h1><div class="sub">苏州高新区自来水</div></div></div><button type="button" class="sync sub" data-more="last_update">${unavailable?'同步异常':time+' 更新'}</button></header>
       ${unavailable?'<section>账单数据暂不可用，请检查水费集成的连接和登录状态。</section>':`
       <div class="grid">
         <section class="hero">
@@ -117,7 +210,7 @@ class SuzhouBill extends HTMLElement {
         </section>
         <section>
           <div class="row"><h2>本年累计</h2><small>已出账 ${vol(value('bill_count'))} 期</small></div>
-          <div class="numbers">${item('计费用水',vol(usage),'m³')}${item('累计水费',fmt(value('year_amount')),'元')}</div>
+          <div class="numbers">${yearItem('计费用水',vol(usage),'m³','usage',usage)}${yearItem('累计水费',fmt(value('year_amount')),'元','amount',value('year_amount'))}</div>
           <div class="meter">
             <div class="row"><b>${tierText}</b><span class="accent">${ratio!=null?fmt(ratio,1)+'%':''}</span></div>
             <div class="progress"><div class="fill" style="width:${Math.max(0,Math.min(100,ratio||0))}%"></div></div>
@@ -125,13 +218,14 @@ class SuzhouBill extends HTMLElement {
           </div>
         </section>
         <section>
-          <div class="row"><h2>账期趋势</h2><div class="tabs">${[['usage','用水量'],['amount','水费']].map(([id,title])=>`<button class="${mode===id?'on':''}" data-mode="${id}" aria-pressed="${mode===id}">${title}</button>`).join('')}</div></div>
+          <div class="row"><h2>账期趋势</h2><div class="tabs">${[['usage','用水量'],['amount','水费']].map(([id,title])=>`<button type="button" class="${mode===id?'on':''}" data-mode="${id}" aria-pressed="${mode===id}">${title}</button>`).join('')}</div></div>
+          <div class="row caption"><span>${range}</span><span class="units"></span></div>
           <div class="graph">${graph}</div>
-          <div class="detail" aria-live="polite">${pick?`<div class="row"><b>${month(pick.period)}</b><b class="accent">${vol(pick.usage)} m³　¥ ${fmt(pick.amount)}</b></div>
-          <div class="row sub"><span>${day(pick.date)} 抄表</span><span>${vol(pick.reading_start)} → ${vol(pick.reading_end)} m³</span></div>`:'暂无已出账记录'}</div>
+          ${bill&&graph.includes('class="gap"')?'<p class="note">空白月份没有单独账单，用量计入出账月。</p>':''}
+          <div class="detail" aria-live="polite"></div>
         </section>
         <section class="ledger">
-          <div class="row"><h2>本期抄表与余额</h2><button class="link" data-more="bill_period">账单明细 ↗</button></div>
+          <div class="row"><h2>本期抄表与余额</h2><button type="button" class="link" data-more="bill_period">账单明细 ↗</button></div>
           ${row("抄表日期",day(state('bill_date')))}
           ${row("上次 → 本次抄码",vol(value('reading_start'))+' → '+vol(value('reading_end'))+' m³')}
           ${row("上期水费",fmt(prev)+' 元')}
@@ -142,6 +236,7 @@ class SuzhouBill extends HTMLElement {
       </div>
       <footer><span>按营业厅账期统计，用水量以抄表记录为准</span><a href="/energy" class="link">查看能源面板 →</a></footer>`}
       </main>`;
+    if(!unavailable)this.updateTrend();
   }
 }
 if(!customElements.get("szxqwater-bill"))customElements.define("szxqwater-bill",SuzhouBill);

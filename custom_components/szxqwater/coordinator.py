@@ -37,6 +37,7 @@ class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
             always_update=False,
         )
         self.client = client
+        self._entry_id = entry.entry_id
         self._entry_data = entry.data
         self._window = PollWindow(hass, entry.entry_id)
 
@@ -65,8 +66,9 @@ class WaterCoordinator(DataUpdateCoordinator[HouseholdData]):
         """Perform one reserved query and cache only a complete result."""
         try:
             snapshot = await self.client.async_fetch()
-            await self._window.async_finish(snapshot=snapshot)
             await async_import_bills(self.hass, snapshot)
+            await self.client.async_backfill(self.hass, self._entry_id, snapshot)
+            await self._window.async_finish(snapshot=snapshot)
             return snapshot
         except InvalidAuth:
             await self._window.async_finish(

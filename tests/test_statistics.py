@@ -5,7 +5,7 @@ import unittest
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant import bootstrap, config_entries, loader
 from homeassistant.components.energy import validate
@@ -29,6 +29,84 @@ COST = f"szxqwater:{KEY[:16]}_cost"
 
 class BillStatisticsTest(unittest.IsolatedAsyncioTestCase):
     """Exercise the same APIs as a running HA instance, using fictional bills."""
+
+    async def test_comparison_by_household(self):
+        """Use only local month boundaries, preserving zero and unknown values."""
+
+        def row(start, value):
+            return {
+                "start": datetime.fromisoformat(start).timestamp(),
+                "state": value,
+                "sum": 999,
+            }
+
+        other = "b" * 64
+        other_cost = f"szxqwater:{other[:16]}_cost"
+        other_water = f"szxqwater:{other[:16]}_water"
+        history = {
+            WATER: [
+                row("2021-12-01T00:00:00+08:00", 88),
+                row("2022-01-01T00:00:00+08:00", 0),
+                row("2022-10-31T23:00:00+08:00", 0),
+                row("2022-11-01T00:00:00Z", 42),
+                row("2023-01-01T00:00:00+08:00", 2.5),
+                row("2023-07-01T00:00:00+08:00", None),
+            ],
+            COST: [
+                row("2022-12-31T16:00:00Z", 8.3),
+                row("2023-07-01T00:00:00+08:00", 0),
+            ],
+            other_cost: [row("2023-01-01T00:00:00+08:00", 77)],
+        }
+        # Two identical visible suffixes must not mix data.
+        # Anchor the display window to the newest portal period without writes.
+        snapshot = {
+            KEY: {"label": "水费户号 ••••0012", "bills": [{"period": "2024-01"}]},
+            other: {"label": "水费户号 ••••0012", "bills": []},
+        }
+        hass = MagicMock()
+        hass.config.components = {"recorder"}
+        with (
+            patch.object(stats, "get_instance") as get,
+            patch.object(stats, "async_add_external_statistics") as enqueue,
+        ):
+            read = get.return_value.async_add_executor_job = AsyncMock(
+                return_value=history
+            )
+            await stats.async_import_bills(hass, snapshot)
+            read.assert_awaited_once()
+            self.assertEqual(
+                read.await_args.args[4], {WATER, COST, other_water, other_cost}
+            )
+            self.assertEqual(read.await_args.args[5], "hour")
+            enqueue.assert_not_called()
+        self.assertEqual(
+            snapshot[KEY]["comparison_bills"],
+            [
+                {"period": "2023-07", "usage": None, "amount": 0},
+                {"period": "2023-01", "usage": 2.5, "amount": 8.3},
+                {"period": "2022-01", "usage": 0, "amount": None},
+            ],
+        )
+        self.assertEqual(
+            snapshot[other]["comparison_bills"],
+            [
+                {"period": "2023-01", "usage": None, "amount": 77},
+            ],
+        )
+
+    async def test_recorder_failure_keeps_portal_snapshot(self):
+        hass = MagicMock()
+        hass.config.components = {"recorder"}
+        bills = [{"period": "2024-04", "usage": 3, "amount": 9.8}]
+        household = {"label": "水费户号 ••••0012", "bills": bills}
+        with (
+            patch.object(stats, "get_instance", side_effect=RuntimeError("offline")),
+            self.assertLogs(stats.__name__, level="WARNING"),
+        ):
+            await stats.async_import_bills(hass, {KEY: household})
+        self.assertEqual(household["comparison_bills"], [])
+        self.assertEqual(household["bills"], bills)
 
     def test_monthly_grouping_and_future_periods(self):
         now = datetime(2024, 12, 31, 15, 59, tzinfo=UTC)
@@ -70,6 +148,7 @@ class BillStatisticsTest(unittest.IsolatedAsyncioTestCase):
         household = {"label": "水费户号 ••••0012", "bills": initial}
         # With Recorder disabled this should be a no-op.
         await stats.async_import_bills(hass, {KEY: household})
+        self.assertEqual(household["comparison_bills"], [])
         async_initialize_recorder(hass)
         self.assertTrue(
             await async_setup_component(
@@ -81,11 +160,13 @@ class BillStatisticsTest(unittest.IsolatedAsyncioTestCase):
         recorder = get_instance(hass)
 
         async def refresh(bills):
-            await stats.async_import_bills(hass, {KEY: {**household, "bills": bills}})
+            snapshot = {KEY: {**household, "bills": bills}}
+            await stats.async_import_bills(hass, snapshot)
             # Queue an explicit barrier even if Recorder already dequeued the job.
             done = hass.loop.create_future()
             recorder.queue_task(SynchronizeTask(done))
             await done
+            return snapshot[KEY]["comparison_bills"]
 
         async def read(period="hour"):
             return await recorder.async_add_executor_job(
@@ -99,7 +180,7 @@ class BillStatisticsTest(unittest.IsolatedAsyncioTestCase):
                 {"state", "sum", "change"},
             )
 
-        await refresh(initial)
+        self.assertEqual(await refresh(initial), [])
         meta = await recorder.async_add_executor_job(get_metadata, hass)
         self.assertEqual(set(meta), {WATER, COST})
         self.assertIn(
@@ -121,7 +202,7 @@ class BillStatisticsTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(issues.issues)
         self.assertEqual([r["change"] for r in (await read())[WATER]], [0, 4, 9])
         with patch.object(stats, "async_add_external_statistics") as enqueue:
-            await refresh(initial)
+            self.assertEqual(await refresh(initial), list(reversed(initial)))
             enqueue.assert_not_called()
 
         # Correct an older bill. Keep a more recent bill outside the new window.
@@ -139,3 +220,13 @@ class BillStatisticsTest(unittest.IsolatedAsyncioTestCase):
         rows = await read()
         self.assertEqual([r["change"] for r in rows[WATER]], [0, 2, 0, 5, 9])
         self.assertEqual(len(rows[COST]), 3)
+        with patch.object(stats, "async_add_external_statistics") as enqueue:
+            self.assertEqual(
+                await refresh([]),
+                [
+                    {"period": "2024-01", "usage": 9, "amount": 25.6},
+                    {"period": "2023-11", "usage": 5, "amount": 12.1},
+                    {"period": "2023-08", "usage": 2, "amount": None},
+                ],
+            )
+            enqueue.assert_not_called()

@@ -8,6 +8,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import VALIDATION_TTL, WaterClient, valid_phone, valid_token
 from .const import DOMAIN
 from .coordinator import WaterConfigEntry, WaterCoordinator
+from .history import async_remove_history
 from .polling import PollWindow
 
 PLATFORMS = (Platform.SENSOR,)
@@ -60,3 +61,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> bo
 async def async_remove_entry(hass: HomeAssistant, entry: WaterConfigEntry) -> None:
     """Forget the local polling budget and bill snapshot on explicit removal."""
     await PollWindow(hass, entry.entry_id).async_remove()
+    await async_remove_history(hass, entry.entry_id)

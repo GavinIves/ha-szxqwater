@@ -177,7 +177,10 @@ class WaterSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
         """Expose only curated history and the verified session age."""
         values = self.coordinator.data.get(self._household, {})
         if self.entity_description.key == "bill_period":
-            return {"bills": values.get("bills", [])}
+            attributes = {"bills": values.get("bills", [])}
+            if comparisons := values.get("comparison_bills"):
+                attributes["comparison_bills"] = comparisons
+            return attributes
         if self.entity_description.key == "session_started":
             return {"session_age_hours": values.get("session_age_hours")}
         return None
