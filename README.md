@@ -6,17 +6,42 @@
 
 **首次使用需要短信验证，网上营业厅密码可选。** 如果希望登录失效后自动恢复，填写营业厅的登录密码。如果只想使用短信登录，留空即可。
 
+<!-- ha-marketplace:exclude-start -->
+
+## 通过 Home Assistant Marketplace 安装
+
+**推荐使用 HA 2026.11 及以上版本的内置 Marketplace。** 使用 HA 管理员账号打开下方链接，无需下载 ZIP 或手动复制文件。
+
+**[在我的 Home Assistant 中打开苏州高新区水费](https://my.home-assistant.io/redirect/marketplace_repository/?owner=GavinIves&repository=ha-szxqwater&category=integration)**
+
+1. 首次添加自定义仓库时，按提示连接 GitHub，确认添加此仓库。若要求选择类型，选择「集成」（Integration）。
+2. 在仓库详情页点「安装」，阅读并确认社区集成提示。
+3. 安装完成后，按提示开始[配置水费账号](#配置水费账号)。如果 HA 提示需要重启，请先重启再配置。
+
+也可以在 **设置 → Marketplace → 从链接添加（Add from link）** 的「GitHub 链接」栏粘贴下方地址，点击「添加」，再打开仓库详情页安装。
+
+```text
+https://github.com/GavinIves/ha-szxqwater
+```
+
+通过 Marketplace 安装后，有新版本时可在 **设置 → 更新** 查看发布说明并安装更新。安装更新后重启 HA 使新版本生效。详见 [Home Assistant Marketplace 官方说明](https://www.home-assistant.io/integrations/marketplace/)。
+
+### 备用方式 · 手动安装
+
+如果没有 Marketplace 或暂时无法连接 GitHub 账号，可以下载 [ha-szxqwater-0.2.0.zip](https://github.com/GavinIves/ha-szxqwater/releases/download/v0.2.0/ha-szxqwater-0.2.0.zip)。解压后将 `custom_components/szxqwater` 文件夹复制到 HA 配置目录的 `custom_components` 下，然后重启 HA。以常见的 `/config` 目录为例，安装后应能找到 `/config/custom_components/szxqwater/manifest.json`。
+
+<!-- ha-marketplace:exclude-end -->
+
+## 配置水费账号
+
 > **网页密码登录填注册用户名，HA 首次登录填绑定手机号。** 在营业厅选择锁形图标后，「账号」一栏不要用绑定手机号代替注册用户名。只有两者恰好相同时，同一个号码才能用于这两种登录。
 >
 > 如需自动重登，请先在[网页账号管理](https://www.szxqwater.com/wangting/AccountManagementList)设置并验证密码。已有可用密码的用户无需修改。详细步骤见[设置营业厅密码](#设置营业厅密码)。
 
-## 首次安装
-
 1. 先在网上营业厅登录，打开[账单缴费](https://www.szxqwater.com/wangting/BillPaymentList)，确认能看到需要查询的用水户号。
-2. 下载 [ha-szxqwater-0.2.0.zip](https://github.com/GavinIves/ha-szxqwater/releases/download/v0.2.0/ha-szxqwater-0.2.0.zip)。解压后将 `custom_components/szxqwater` 文件夹复制到 HA 配置目录的 `custom_components` 下。以常见的 `/config` 目录为例，安装后应能找到 `/config/custom_components/szxqwater/manifest.json`。
-3. 重启 HA，进入 **设置 → 设备与服务 → 添加集成**，搜索 **苏州高新区水费**。全程通过界面配置，无需编辑 YAML。
-4. 输入营业厅绑定的 **11 位手机号**，提交后接收短信。下一页填写 **短信验证码**，按需填写 **网上营业厅密码（可选）**，再提交。
-5. 在集成的设备页按户号尾号找到对应设备，核对「最新账单月份」「本期账单金额」和「本期用水量」。以后可通过「上次更新成功时间」确认数据是否已刷新。
+2. 如果配置界面没有自动打开，可[直接打开水费账号配置](https://my.home-assistant.io/redirect/config_flow_start/?domain=szxqwater)，或在 HA 的 **设置 → 设备与服务 → 添加集成** 中搜索 **苏州高新区水费**。全程无需编辑 YAML。
+3. 输入营业厅绑定的 **11 位手机号**，提交后接收短信。下一页填写 **短信验证码**，按需填写 **网上营业厅密码（可选）**，再提交。
+4. 在集成的设备页按户号尾号找到对应设备，核对「最新账单月份」「本期账单金额」和「本期用水量」。以后可通过「上次更新成功时间」确认数据是否已刷新。
 
 ## 网上营业厅密码填什么
 
@@ -52,7 +77,9 @@
 
 ## 升级与修改配置
 
-- **升级旧版**时，仅替换 `custom_components/szxqwater` 目录并重启 HA。保留原配置项，通过「重新配置」或 HA 的重新认证提示，用原账号绑定的手机号完成短信验证。验证成功后，新会话会替换旧版登录信息并移除旧配置中的明文密码。
+- **通过 Marketplace 更新**时，保持 GitHub 连接。HA 会在启动时及之后每 48 小时检查已安装的[自定义仓库更新](https://contributors.home-assistant.io/marketplace/guides/catalog/)。在 **设置 → 更新** 安装新版本后，按提示重启 HA。水费数据仍按每 24 小时一次的频率刷新。
+- **手动安装的版本**可从 [GitHub Releases](https://github.com/GavinIves/ha-szxqwater/releases) 获取新版安装包。仅替换 `custom_components/szxqwater` 目录并重启 HA。
+- **从旧版账号密码配置迁移**时，保留原配置项，通过「重新配置」或 HA 的重新认证提示，用原账号绑定的手机号完成短信验证。验证成功后，新会话会替换旧版登录信息并移除旧配置中的明文密码。
 - **更换已保存的密码或关闭自动重新登录**时，在原配置项中选择「重新配置」，完成短信验证。填入新的营业厅密码即可更新，留空提交即可关闭自动重新登录。
 - **添加其他手机号**时，另行添加一个集成配置项。同一手机号绑定多个用水户号时只需配置一次，新绑定的户号会在下次成功刷新时自动出现。
 
@@ -88,7 +115,8 @@
 | 现象 | 处理方法 |
 | --- | --- |
 | 网页提示「登录失败」，但短信能登录 | 选择锁形图标后，核对「账号」是否填写了注册用户名。只知道手机号时，可以先在 HA 里使用短信登录，集成会自动识别注册用户名。 |
-| HA 搜不到集成 | 检查 `manifest.json` 是否在正确目录，确认没有多套一层文件夹，然后重启 HA。 |
+| Marketplace 搜不到项目 | 用管理员账号选择「从链接添加」，确认已连接 GitHub，填入仓库地址 `https://github.com/GavinIves/ha-szxqwater`。 |
+| 安装后在「添加集成」里搜不到 | 确认已完成安装，并检查「设置 → 系统 → 修复」中是否提示重启。手动安装时还需检查 `manifest.json` 是否在正确目录，确认没有多套一层文件夹。 |
 | 未收到短信 | 核对绑定手机号，等待至少 60 秒，留空验证码，勾选「重新发送验证码」并提交。 |
 | 短信验证成功，但密码未通过 | 在当前页面重试密码，或留空提交以保留短信会话，无需重新接收验证码。如果未返回注册用户名，可先在网站的「完善用户信息」中设置。 |
 | 提示没有绑定户号 | 用相同手机号登录营业厅，确认「账单缴费」中能看到相应用水户号。完成绑定后再试。 |
