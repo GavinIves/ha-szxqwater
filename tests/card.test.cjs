@@ -5,12 +5,18 @@ const {join} = require('node:path');
 const {test} = require('node:test');
 const {runInNewContext} = require('node:vm');
 const script = readFileSync(join(__dirname, '../dashboard/szxqwater-bill.js'), 'utf8');
-const {billData, monthsTo, yoy, annualComparison} = runInNewContext(
-  script+'\n;({billData, monthsTo, yoy, annualComparison})',
+const {billData, billedPeriods, monthsTo, yoy, annualComparison} = runInNewContext(
+  script+'\n;({billData, billedPeriods, monthsTo, yoy, annualComparison})',
   {HTMLElement:class {}, customElements:{get:()=>true}}
 );
 
-test('chart uses calendar months without creating readings',()=>{
+test('show only six issued bills for a two-month billing cycle',()=>{
+  const keys=['02','04','06','08','10','12'].map(m=>'2026-'+m);
+  const all=new Map(['2025-12',...keys].map(p=>[p,{}]));
+  assert.deepEqual([...billedPeriods('2026-12',all)],keys);
+});
+
+test('use the latest 12 months without creating readings',()=>{
   const periods=monthsTo('2027-02');
   assert.equal(periods.length,12);
   assert.equal(periods[0],'2026-03');
