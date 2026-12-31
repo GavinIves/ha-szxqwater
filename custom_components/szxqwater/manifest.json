@@ -1,0 +1,12 @@
+{
+  "domain": "szxqwater",
+  "name": "苏州高新区水费",
+  "codeowners": ["@GavinIves"],
+  "config_flow": true,
+  "documentation": "https://github.com/GavinIves/ha-szxqwater",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/GavinIves/ha-szxqwater/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

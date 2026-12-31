@@ -1,0 +1,183 @@
+{
+  "title": "苏州高新区水费",
+  "config": {
+    "step": {
+      "user": {
+        "title": "登录苏州高新区自来水网上营业厅",
+        "description": "请填写营业厅「其他方式登录」中锁形图标对应的用户名和密码。注册用户名可能与手机号不同。Home Assistant 会保存登录信息，每天查询所有已绑定的户号。",
+        "data": {
+          "username": "网上营业厅账号",
+          "password": "登录密码"
+        }
+      },
+      "reauth_confirm": {
+        "title": "重新登录",
+        "description": "请输入「{name}」当前的网上营业厅密码，恢复每日更新。",
+        "data": {
+          "password": "登录密码"
+        }
+      },
+      "reconfigure": {
+        "title": "更新已保存的密码",
+        "description": "请输入「{name}」当前的网上营业厅密码。如需使用其他账号，请另行添加集成。",
+        "data": {
+          "password": "登录密码"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "登录失败。请在营业厅选择锁形图标，确认用户名和密码可用。",
+      "cannot_connect": "暂时无法从网上营业厅获取数据，请稍后重试。",
+      "no_household": "该账号未绑定用水户号。请先在网上营业厅绑定户号，再重试。",
+      "rate_limited": "营业厅提示查询过于频繁，请等待一天后再查询。"
+    },
+    "abort": {
+      "already_configured": "该账号已添加。如需更新密码，请在原配置项中选择「重新配置」。",
+      "already_in_progress": "该账号正在配置中。",
+      "reauth_successful": "已重新登录，恢复每日更新。",
+      "reconfigure_successful": "已更新保存在 Home Assistant 中的密码。"
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "网上营业厅登录失败，请重新登录。"
+    },
+    "no_household": {
+      "message": "未找到绑定的用水户号，请在网上营业厅检查绑定情况。"
+    },
+    "update_failed": {
+      "message": "暂时无法从网上营业厅获取水费账单。"
+    },
+    "rate_limited": {
+      "message": "营业厅提示查询过于频繁，请等待一天后再查询。"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "arrears": {
+        "name": "欠费金额"
+      },
+      "prepaid": {
+        "name": "预存余额"
+      },
+      "net_due": {
+        "name": "抵扣后应缴金额"
+      },
+      "bill_period": {
+        "name": "最新账单月份",
+        "state_attributes": {
+          "bills": {
+            "name": "账单记录"
+          },
+          "tiers": {
+            "name": "阶梯明细"
+          }
+        }
+      },
+      "bill_date": {
+        "name": "最新账单抄表日期"
+      },
+      "payment_status": {
+        "name": "最新账单销账状态",
+        "state": {
+          "unpaid": "未销账",
+          "settled": "已销账"
+        }
+      },
+      "bill_amount": {
+        "name": "本期账单金额"
+      },
+      "bill_usage": {
+        "name": "本期用水量"
+      },
+      "bill_unit_price": {
+        "name": "本期平均水价"
+      },
+      "reading_start": {
+        "name": "上次抄码"
+      },
+      "reading_end": {
+        "name": "本次抄码"
+      },
+      "previous_balance": {
+        "name": "上期余额"
+      },
+      "previous_amount": {
+        "name": "上期账单金额"
+      },
+      "previous_usage": {
+        "name": "上期用水量"
+      },
+      "year_amount": {
+        "name": "本年累计账单金额"
+      },
+      "year_usage": {
+        "name": "本年累计计费用水量"
+      },
+      "bill_count": {
+        "name": "本年账单数"
+      },
+      "latest_reading": {
+        "name": "最新水表读数",
+        "state_attributes": {
+          "readings": {
+            "name": "抄表记录"
+          }
+        }
+      },
+      "reading_time": {
+        "name": "最新抄表时间"
+      },
+      "daily_usage": {
+        "name": "最近一日用水量"
+      },
+      "reading_day": {
+        "name": "日用水量对应日期"
+      },
+      "last_update": {
+        "name": "上次更新成功时间"
+      },
+      "session_started": {
+        "name": "本次登录时间",
+        "state_attributes": {
+          "previous_valid_hours": {
+            "name": "上次会话最后可用时长（小时）"
+          },
+          "previous_rejected_hours": {
+            "name": "上次会话被拒时长（小时）"
+          }
+        }
+      },
+      "session_expires": {
+        "name": "登录有效期至"
+      },
+      "tier_1_price": {
+        "name": "第一阶梯单价"
+      },
+      "tier_1_usage": {
+        "name": "第一阶梯用水量"
+      },
+      "tier_1_amount": {
+        "name": "第一阶梯金额"
+      },
+      "tier_2_price": {
+        "name": "第二阶梯单价"
+      },
+      "tier_2_usage": {
+        "name": "第二阶梯用水量"
+      },
+      "tier_2_amount": {
+        "name": "第二阶梯金额"
+      },
+      "tier_3_price": {
+        "name": "第三阶梯单价"
+      },
+      "tier_3_usage": {
+        "name": "第三阶梯用水量"
+      },
+      "tier_3_amount": {
+        "name": "第三阶梯金额"
+      }
+    }
+  }
+}

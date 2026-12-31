@@ -1,0 +1,183 @@
+{
+  "title": "Suzhou New District Water",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Sign in to Suzhou New District Water",
+        "description": "Use your online service portal account. Home Assistant stores your credentials to check all linked water accounts once a day.",
+        "data": {
+          "username": "Portal username",
+          "password": "Portal password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "Enter the current portal password for {name} to resume daily updates.",
+        "data": {
+          "password": "Portal password"
+        }
+      },
+      "reconfigure": {
+        "title": "Update the saved password",
+        "description": "Enter the current portal password for {name}. To use another login, add a separate integration entry.",
+        "data": {
+          "password": "Portal password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Check your portal username and password.",
+      "cannot_connect": "Unable to retrieve data from the water portal. Try again later.",
+      "no_household": "Link a water account in the online portal first, then try again.",
+      "rate_limited": "The portal has limited queries. Wait one day before trying again."
+    },
+    "abort": {
+      "already_configured": "This login is already configured.",
+      "already_in_progress": "Setup for this login is already in progress.",
+      "reauth_successful": "Signed in again. Daily updates have resumed.",
+      "reconfigure_successful": "Saved the updated password."
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "The portal rejected the saved login. Sign in again."
+    },
+    "no_household": {
+      "message": "No linked water accounts found. Check your accounts in the portal."
+    },
+    "update_failed": {
+      "message": "Unable to retrieve water bills from the portal."
+    },
+    "rate_limited": {
+      "message": "The portal has limited queries. Wait one day before trying again."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "arrears": {
+        "name": "Outstanding charges"
+      },
+      "prepaid": {
+        "name": "Prepaid balance"
+      },
+      "net_due": {
+        "name": "Net amount due"
+      },
+      "bill_period": {
+        "name": "Latest billing month",
+        "state_attributes": {
+          "bills": {
+            "name": "Bills"
+          },
+          "tiers": {
+            "name": "Tier details"
+          }
+        }
+      },
+      "bill_date": {
+        "name": "Latest bill reading date"
+      },
+      "payment_status": {
+        "name": "Latest bill settlement",
+        "state": {
+          "unpaid": "Unsettled",
+          "settled": "Settled"
+        }
+      },
+      "bill_amount": {
+        "name": "Latest bill amount"
+      },
+      "bill_usage": {
+        "name": "Latest billed consumption"
+      },
+      "bill_unit_price": {
+        "name": "Average billed price"
+      },
+      "reading_start": {
+        "name": "Opening meter reading"
+      },
+      "reading_end": {
+        "name": "Closing meter reading"
+      },
+      "previous_balance": {
+        "name": "Previous balance"
+      },
+      "previous_amount": {
+        "name": "Previous bill amount"
+      },
+      "previous_usage": {
+        "name": "Previous billed consumption"
+      },
+      "year_amount": {
+        "name": "Billed this year"
+      },
+      "year_usage": {
+        "name": "Billed consumption this year"
+      },
+      "bill_count": {
+        "name": "Bills this year"
+      },
+      "latest_reading": {
+        "name": "Latest meter reading",
+        "state_attributes": {
+          "readings": {
+            "name": "Readings"
+          }
+        }
+      },
+      "reading_time": {
+        "name": "Latest reading time"
+      },
+      "daily_usage": {
+        "name": "Latest daily consumption"
+      },
+      "reading_day": {
+        "name": "Daily consumption date"
+      },
+      "last_update": {
+        "name": "Last successful update"
+      },
+      "session_started": {
+        "name": "Signed in at",
+        "state_attributes": {
+          "previous_valid_hours": {
+            "name": "Previous session last seen valid (hours)"
+          },
+          "previous_rejected_hours": {
+            "name": "Previous session first seen rejected (hours)"
+          }
+        }
+      },
+      "session_expires": {
+        "name": "Session expires"
+      },
+      "tier_1_price": {
+        "name": "Tier 1 unit price"
+      },
+      "tier_1_usage": {
+        "name": "Tier 1 consumption"
+      },
+      "tier_1_amount": {
+        "name": "Tier 1 amount"
+      },
+      "tier_2_price": {
+        "name": "Tier 2 unit price"
+      },
+      "tier_2_usage": {
+        "name": "Tier 2 consumption"
+      },
+      "tier_2_amount": {
+        "name": "Tier 2 amount"
+      },
+      "tier_3_price": {
+        "name": "Tier 3 unit price"
+      },
+      "tier_3_usage": {
+        "name": "Tier 3 consumption"
+      },
+      "tier_3_amount": {
+        "name": "Tier 3 amount"
+      }
+    }
+  }
+}
